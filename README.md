@@ -175,6 +175,7 @@ lsec namespaces
 lsec delete-namespace <namespace> [--yes]
 lsec rotate-key [--yes]
 lsec run [--dotenv <path>] -- <command> [args...]
+lsec shim <add|list|remove|rehash|which|init|exec> [args...]
 ```
 
 ```bash
@@ -513,6 +514,30 @@ On Linux and macOS, `lsec run` forwards each `SIGTERM` or `SIGINT` it receives t
 Terminal Ctrl-C can reach both parent and child through their shared foreground process group, so forwarding may deliver the signal again. Child cleanup handlers should tolerate repeated signals. Forwarding targets only the direct child: grandchildren launched by shells, npm, or other wrappers depend on the wrapper's own forwarding behavior. Daemonized processes, `SIGKILL` sent to lsec, and Windows signal behavior are outside this guarantee; stopping lsec does not guarantee that every descendant holding secrets has stopped.
 
 No output masking is performed (i.e., no redaction of secret values that leak into the child process's stdout/stderr). Because `stdio` is directly inherited by the child process, interactive commands (prompts, password entry, etc.) work as expected.
+
+## Pass secrets to commands with `shim`
+
+If you already store `github_token`, configure `gh` once to receive it even when invoked by scripts or Git.
+
+```sh
+lsec shim add gh --env GH_TOKEN=lsec://global/github_token
+lsec shim init
+```
+
+Add the export line printed by `init` to your shell startup file and start a new shell. Move any old hand-written wrapper aside first. Before running `gh`, check that the first command points to the generated wrapper and the second to the trusted executable.
+
+```sh
+command -v gh
+lsec shim which gh
+lsec shim list
+gh auth status
+```
+
+- Repeating `add` replaces the whole definition. Repeat `--env` for multiple variables. The last reference for each name wins. Plain values, PATH assignments and `--dotenv` are unsupported.
+- References live in `~/.config/local-secret/shims.json` (or under `LOCAL_SECRET_CONFIG_DIR`). Wrappers live in `${XDG_DATA_HOME:-$HOME/.local/share}/lsec/shims`. Run `lsec shim rehash` after moving lsec or interrupting an update. Use `lsec shim remove gh` to unregister.
+- Callers must inherit the configured PATH and invoke the command by name. GUI apps and cron may use a different PATH. Absolute paths bypass the wrapper.
+- Each invocation calls `lsec shim exec` to read the definition and launch the executable by absolute path. Missing definitions exit with 1 and missing executables with 127. The child retains PATH so it can call other shims.
+- **Only use trusted directories in PATH.** Empty or relative entries depend on the working directory. As with `run`, inherited references are also resolved. The child's environment contains plaintext values that descendants and other processes running as your user may read.
 
 ## The `LOCAL_SECRET_CONFIG_DIR` environment variable
 

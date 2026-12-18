@@ -4,15 +4,13 @@
  *
  * See design spec §6 (CLI 仕様) and §3 (依存方向 - cli -> secret-store):
  * docs/superpowers/specs/2026-06-30-local-secret-design.html
- *
- * This module only uses the library's public API surface (./index.js) —
- * it never imports secret-store.ts / crypto.ts / store-file.ts / paths.ts
- * directly. It constructs the SecretStore class directly (not the sugar
- * functions) because `namespaces()` and configDir injection (for test
- * isolation, and for anyone who wants a non-default configDir) are only
- * available on the class, not on the default-instance sugar functions.
  */
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+import { resolveConfigDir } from './paths.js';
+import { findCommand } from './shim-path.js';
+import { quoteShell, ShimStore } from './shim-store.js';
 import { Command } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
 import { formatSecretRef, parseEnvFile, resolveEnv, validateRunEnv, SecretStore, type EnvFileEntry } from './index.js';
@@ -271,8 +269,6 @@ program
   // instead of silently printing lsec's own version.
   .passThroughOptions()
   .action(async (command: string, args: string[], opts: { dotenv?: string }) => {
-    const store = createStore();
-
     let envFileEntries: EnvFileEntry[] | undefined;
     if (opts.dotenv) {
       let content: string;
@@ -285,14 +281,76 @@ program
       envFileEntries = parseEnvFile(content);
     }
 
-    const env = resolveEnv({
-      processEnv: process.env,
-      envFileEntries,
-      resolveSecret: (ref) => store.get(ref.key, { namespace: ref.namespace }),
-    });
+    await run(command, args, envFileEntries);
+  });
 
-    validateRunEnv(env);
-    process.exitCode = await runChildProcess(command, args, env);
+async function run(command: string, args: string[], envFileEntries?: EnvFileEntry[]) {
+  const store = createStore();
+  const env = resolveEnv({
+    processEnv: process.env,
+    envFileEntries,
+    resolveSecret: (ref) => store.get(ref.key, { namespace: ref.namespace }),
+  });
+  validateRunEnv(env);
+  process.exitCode = await runChildProcess(command, args, env);
+}
+
+function shimDirectory(): string {
+  const data = process.env.XDG_DATA_HOME;
+  const dir = join(data && isAbsolute(data) ? data : join(homedir(), '.local/share'), 'lsec/shims');
+  if (/[:\r\n]/.test(dir)) throw new Error('Invalid shim directory for PATH.');
+  return dir;
+}
+
+function shimStore(): ShimStore {
+  const config = resolveConfigDir({ configDir: process.env[CONFIG_DIR_ENV_VAR] });
+  // Stop Node from consuming the wrapped command's --env-file before the CLI starts.
+  const launcher = process.versions.bun ? [process.execPath] : [process.execPath, '--', process.argv[1]];
+  return new ShimStore(config, shimDirectory(), launcher);
+}
+
+function lookup(name: string) {
+  const file = findCommand(name, shimDirectory(), process.env.PATH ?? '/usr/bin:/bin');
+  if (!file) {
+    process.stderr.write(`${name}: command not found\n`);
+    process.exitCode = 127;
+  }
+  return file;
+}
+
+const shim = program.command('shim').description('Manage command wrappers for secret injection').enablePositionalOptions();
+
+shim.command('add <name>')
+  .description('Create or replace a shim')
+  .requiredOption('--env <NAME=lsec://namespace/key>', 'Secret reference (repeatable)',
+    (entry: string, entries: string[]) => [...entries, entry], [] as string[])
+  .action((name, opts) => shimStore().add(name, opts.env));
+
+shim.command('list').description('List commands and references').action(() => {
+  for (const [name, refs] of Object.entries(shimStore().list())) {
+    console.log(name, ...Object.entries(refs).map(([key, value]) => `${key}=${value}`));
+  }
+});
+
+shim.command('remove <name>').description('Remove a shim').action(name => shimStore().remove(name));
+shim.command('rehash').description('Rebuild wrappers after moving lsec').action(() => shimStore().rehash());
+shim.command('init').description('Print the shell PATH setup').action(() => {
+  console.log(`export PATH=${quoteShell(shimDirectory())}\${PATH:+:"$PATH"}`);
+});
+shim.command('which <name>').description('Print the executable behind a shim').action(name => {
+  const file = lookup(name);
+  if (file) console.log(file);
+});
+
+shim.command('exec <name> [args...]')
+  .description('Run the configured command with its secrets')
+  .passThroughOptions()
+  .action(async (name: string, args: string[]) => {
+    const definitions = shimStore().list();
+    if (!Object.hasOwn(definitions, name)) throw new Error('Shim is not registered.');
+    const file = lookup(name);
+    if (!file) return;
+    await run(file, args, Object.entries(definitions[name]).map(([key, value]) => ({ key, value })));
   });
 
 program

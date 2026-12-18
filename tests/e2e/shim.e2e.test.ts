@@ -53,12 +53,21 @@ function writeCommand(command: string, script: string) {
 }
 
 function startAndWait(command: string, args: string[] = [], input?: string, extraEnv = env) {
-  const result = spawnSync(command, args, { env: extraEnv, encoding: 'utf8', input, timeout: 5000, killSignal: 'SIGKILL' });
+  const result = spawnSync(command, args, { cwd: root, env: extraEnv, encoding: 'utf8', input, timeout: 5000, killSignal: 'SIGKILL' });
   if (result.error) throw result.error;
   return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
+  it('作業ディレクトリの .env にある参照を暗黙に注入しない', async () => {
+    writeCommand(name, 'printf "%s|%s" "$TOKEN" "${OTHER-unset}"');
+    expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+    expect((await cli(['set', 'other', '--stdin'], 'OTHER_DUMMY')).exitCode).toBe(0);
+    expect((await add()).exitCode).toBe(0);
+    writeFileSync(join(root, '.env'), 'OTHER=lsec://global/other\n');
+    expect(startAndWait(name)).toEqual({ exitCode: 0, stdout: `${secret}|unset`, stderr: '' });
+  });
+
   it('add/list/which/init/rehash/remove と登録の置換が動作する', async () => {
     const body = writeCommand(name, 'printf "%s" "$TOKEN"');
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);

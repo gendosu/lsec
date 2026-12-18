@@ -304,7 +304,8 @@ function shimDirectory(): string {
 
 function shimStore(): ShimStore {
   const config = resolveConfigDir({ configDir: process.env[CONFIG_DIR_ENV_VAR] });
-  const launcher = process.versions.bun ? [process.execPath] : [process.execPath, process.argv[1]];
+  // Stop Node from consuming the wrapped command's --env-file before the CLI starts.
+  const launcher = process.versions.bun ? [process.execPath] : [process.execPath, '--', process.argv[1]];
   return new ShimStore(config, shimDirectory(), launcher);
 }
 

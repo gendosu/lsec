@@ -124,7 +124,7 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
     expect((await add()).exitCode).toBe(0);
 
-    const args = ['', '--help', 'with spaces', '$(literal)'];
+    const args = ['--env-file', 'missing.env', '', '--help', 'with spaces', '$(literal)'];
     const result = startAndWait(name, args, 'stdin\n');
     expect(result.exitCode).toBe(37);
     expect(result.stderr).toBe('child stderr\n');

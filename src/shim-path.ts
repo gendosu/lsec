@@ -7,11 +7,18 @@ export function validateCommand(name: string): void {
   }
 }
 
-const marker = Buffer.from('#!/bin/sh\n# lsec shim ');
+export const WRAPPER_PREFIX = '#!/bin/sh\n# lsec shim ';
+const marker = Buffer.from(WRAPPER_PREFIX);
 
 function isWrapper(file: string): boolean {
   // A wrapper can also be reached through a hard link or a previous XDG_DATA_HOME.
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EACCES') return false;
+    throw error;
+  }
   try {
     const head = Buffer.alloc(marker.length);
     return fs.readSync(fd, head) === head.length && head.equals(marker);

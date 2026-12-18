@@ -30,6 +30,12 @@ it('skips repeated shims, directory and file aliases and non-executables', () =>
   expect(findCommand('tool', shims, path)).toBe(join(bin, 'tool'));
 });
 
+it('skips copied wrappers even when the data directory has changed', () => {
+  fs.writeFileSync(join(root, 'tool'), '#!/bin/sh\n# lsec shim tool old-owner\n', { mode: 0o755 });
+  fs.writeFileSync(join(bin, 'tool'), '', { mode: 0o755 });
+  expect(findCommand('tool', shims, root + ':' + bin)).toBe(join(bin, 'tool'));
+});
+
 it('preserves the executable symlink name and treats empty PATH entries as cwd', () => {
   fs.symlinkSync('missing', join(root, 'tool'));
   fs.symlinkSync(process.execPath, join(bin, 'tool'));

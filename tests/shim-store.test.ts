@@ -1,0 +1,164 @@
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ShimStore } from '../src/shim-store.js';
+
+vi.mock('node:fs', async (original) => ({ ...await original<typeof fs>() }));
+
+let root: string;
+let configDir: string;
+let shimDir: string;
+let definitions: string;
+let store: ShimStore;
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'lsec-shim-store-'));
+  configDir = path.join(root, 'config');
+  shimDir = path.join(root, 'shims');
+  definitions = path.join(configDir, 'shims.json');
+  store = new ShimStore(configDir, shimDir, ['/some path/lsec']);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+it('stores only references privately, keeps the last assignment, and replaces a definition', () => {
+  expect(store.list()).toEqual({});
+  store.add('git', ['TOKEN=lsec://global/first', 'TOKEN=lsec://global/last', '__proto__=lsec://global/proto']);
+  expect(fs.statSync(definitions).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(fs.readFileSync(definitions, 'utf8'))).toEqual({
+    git: { TOKEN: 'lsec://global/last', ['__proto__']: 'lsec://global/proto' },
+  });
+  store.add('git', ['REPLACEMENT=lsec://work/credential']);
+  expect(store.list()).toEqual({ git: { REPLACEMENT: 'lsec://work/credential' } });
+});
+
+it.each([
+  'PATH=lsec://global/token',
+  'BAD-NAME=lsec://global/token',
+  'TOKEN=plain-text-to-omit',
+  'TOKEN=lsec://global/malformed/reference-to-omit',
+  'TOKEN=lsec://global/nul\0value-to-omit',
+  'bare-value-to-omit',
+])('rejects invalid assignments without repeating their input or writing files (%s)', (entry) => {
+  expect(() => store.add('git', [entry])).toThrow(/^Invalid shim environment assignment\./);
+  expect(fs.existsSync(definitions)).toBe(false);
+  expect(fs.existsSync(shimDir)).toBe(false);
+});
+
+it.each(['{invalid-secret', 'null', '{"git":{"TOKEN":"private-value"}}', '{"../git":{"TOKEN":"lsec://global/token"}}'])(
+  'fails closed on corrupt definitions without changing them (%s)', (raw) => {
+    fs.mkdirSync(configDir);
+    fs.writeFileSync(definitions, raw);
+    expect(() => store.list()).toThrow(/^Invalid shim definitions\./);
+    expect(() => store.add('git', ['TOKEN=lsec://global/token'])).toThrow(/^Invalid shim definitions\./);
+    expect(fs.readFileSync(definitions, 'utf8')).toBe(raw);
+    expect(fs.existsSync(shimDir)).toBe(false);
+  },
+);
+
+it('uses a private temporary file and publishes an executable wrapper with literal launcher and arguments', () => {
+  const launcher = path.join(root, "fake $' launcher");
+  const launcherArg = "cli '; $(false)";
+  fs.writeFileSync(launcher, '#!/bin/sh\nprintf "<%s>\\n" "$@"\n', { mode: 0o700 });
+  const withLauncher = new ShimStore(configDir, shimDir, [launcher, launcherArg]);
+  withLauncher.add('git', ['TOKEN=lsec://global/token']);
+  const wrapper = path.join(shimDir, 'git');
+  expect(fs.statSync(wrapper).mode & 0o777).toBe(0o755);
+  const script = fs.readFileSync(wrapper, 'utf8');
+  expect(script).toMatch(/^#!\/bin\/sh\n# lsec shim /);
+  expect(script).not.toContain('TOKEN');
+  expect(script).not.toContain('lsec://');
+  const result = spawnSync(wrapper, ['', '--help', 'with spaces'], { encoding: 'utf8' });
+  expect(result.status).toBe(0);
+  expect(result.stdout.split('\n')).toEqual([
+    `<${launcherArg}>`, '<shim>', '<exec>', '<git>', '<>', '<--help>', '<with spaces>', '',
+  ]);
+});
+
+it('regenerates wrappers when the launcher moves and preserves unrelated files and links', () => {
+  store.add('git', ['TOKEN=lsec://global/token']);
+  const wrapper = path.join(shimDir, 'git');
+  const foreign = path.join(shimDir, 'foreign');
+  const link = path.join(shimDir, 'link');
+  fs.writeFileSync(foreign, 'unmanaged');
+  fs.symlinkSync(wrapper, link);
+  new ShimStore(configDir, shimDir, ['/new location/lsec']).rehash();
+  expect(fs.readFileSync(wrapper, 'utf8')).toContain("'/new location/lsec'");
+  store.remove('git');
+  expect(store.list()).toEqual({});
+  expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+  expect(fs.existsSync(wrapper)).toBe(false);
+  expect(fs.readFileSync(foreign, 'utf8')).toBe('unmanaged');
+});
+
+it('rejects a publication collision without following the link or updating definitions', () => {
+  const target = path.join(root, 'external');
+  fs.writeFileSync(target, 'unmanaged');
+  fs.mkdirSync(shimDir);
+  fs.symlinkSync(target, path.join(shimDir, 'git'));
+  expect(() => store.add('git', ['TOKEN=lsec://global/token'])).toThrow(/unmanaged/i);
+  expect(fs.readFileSync(target, 'utf8')).toBe('unmanaged');
+  expect(fs.lstatSync(path.join(shimDir, 'git')).isSymbolicLink()).toBe(true);
+  expect(store.list()).toEqual({});
+});
+
+it('leaves other config directories’ wrappers alone in a shared shim directory', () => {
+  const other = new ShimStore(path.join(root, 'other-config'), shimDir, ['/other/lsec']);
+  other.add('git', ['TOKEN=lsec://global/token']);
+  store.rehash();
+  expect(() => store.add('git', ['TOKEN=lsec://global/token'])).toThrow(/unmanaged/i);
+  expect(fs.readFileSync(path.join(shimDir, 'git'), 'utf8')).toContain("'/other/lsec'");
+});
+
+it('keeps committed definitions recoverable when creating or removing a wrapper fails', () => {
+  const wrapper = path.join(shimDir, 'git');
+  const link = vi.spyOn(fs, 'linkSync').mockImplementationOnce(() => { throw new Error('publish failed'); });
+  expect(() => store.add('git', ['TOKEN=lsec://global/token'])).toThrow(/publish failed/);
+  expect(store.list()).toEqual({ git: { TOKEN: 'lsec://global/token' } });
+  expect(fs.readdirSync(shimDir)).toEqual([]);
+  link.mockRestore();
+  store.rehash();
+  expect(fs.existsSync(wrapper)).toBe(true);
+
+  const unlink = fs.unlinkSync;
+  const removal = vi.spyOn(fs, 'unlinkSync').mockImplementation((file) => {
+    if (file === wrapper) throw new Error('remove failed');
+    unlink(file);
+  });
+  expect(() => store.remove('git')).toThrow(/remove failed/);
+  expect(store.list()).toEqual({});
+  expect(fs.existsSync(wrapper)).toBe(true);
+  removal.mockRestore();
+  store.rehash();
+  expect(fs.existsSync(wrapper)).toBe(false);
+});
+
+it('holds the store lock across definition writes and wrapper publication', () => {
+  const lock = path.join(configDir, '.lsec.lock');
+  const rename = fs.renameSync;
+  const link = fs.linkSync;
+  const unlink = fs.unlinkSync;
+  const writing = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    expect(fs.statSync(lock).isDirectory()).toBe(true);
+    rename(from, to);
+  });
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+    expect(fs.statSync(lock).isDirectory()).toBe(true);
+    expect(fs.statSync(from).mode & 0o777).toBe(0o755);
+    link(from, to);
+  });
+  vi.spyOn(fs, 'unlinkSync').mockImplementation((file) => {
+    expect(fs.statSync(lock).isDirectory()).toBe(true);
+    unlink(file);
+  });
+  store.add('git', ['TOKEN=lsec://global/token']);
+  store.rehash();
+  store.remove('git');
+  expect(writing).toHaveBeenCalledTimes(3);
+  expect(fs.existsSync(lock)).toBe(false);
+});

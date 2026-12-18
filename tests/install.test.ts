@@ -50,7 +50,7 @@ function fixture(options: { smokeCode?: number; fresh?: boolean; binary?: string
     fs.writeFileSync(file, `#!${process.execPath}\nconst fs = require('node:fs');\nconst { execFileSync } = require('node:child_process');\nconst args = process.argv.slice(2);\n${body}\n`, { mode: 0o755 });
   }
 
-  for (const command of ['awk', 'chmod', 'mkdir', 'rm']) {
+  for (const command of ['awk', 'cat', 'chmod', 'mkdir', 'rm']) {
     fs.symlinkSync(commandPath(command), path.join(binDir, command));
   }
   stub('uname', "process.stdout.write(args[0] === '-s' ? 'Linux\\n' : 'x86_64\\n');");
@@ -86,7 +86,7 @@ function fixture(options: { smokeCode?: number; fresh?: boolean; binary?: string
   }
 
   const env = {
-    HOME: root, PATH: binDir, TMPDIR: tmpDir,
+    HOME: root, PATH: binDir, TMPDIR: tmpDir, SHELL: '',
     LSEC_INSTALL_DIR: installDir, SMOKE_LOG: smokeLog,
   };
   return {
@@ -349,5 +349,62 @@ describe('install.sh', () => {
     ]);
     expect(fs.readFileSync(f.checksumLog, 'utf8')).toBe(`${checksum}\n`);
     f.expectClean();
+  });
+});
+
+describe('shell initialization', () => {
+  const binary = `#!/bin/sh
+if [ "$1 $2" = "shim init" ]; then
+  echo 'export PATH="$HOME/shims"\${PATH:+:"$PATH"}'
+fi
+`;
+
+  it.each(['bash', 'zsh'])('initializes %s once across reinstalls and reloads', (shell) => {
+    const f = fixture({ binary });
+    const dir = path.join(f.root, "it's $(false) [bin]");
+    const rc = path.join(f.root, '.' + shell + 'rc');
+    fs.writeFileSync(rc, 'export KEEP=yes');
+    f.stub('ps', `console.log('/bin/${shell}')`);
+    const env = { SHELL: '/bin/fish', LSEC_INSTALL_DIR: dir };
+    expect(f.run(env).stdout).toContain('Updated: ' + rc);
+    const first = fs.readFileSync(rc, 'utf8');
+    expect(first.startsWith('export KEEP=yes\n')).toBe(true);
+    expect(f.run(env).status).toBe(0);
+    expect(fs.readFileSync(rc, 'utf8')).toBe(first);
+
+    if (!fs.existsSync('/bin/' + shell)) return;
+    const load = () => spawnSync('/bin/' + shell, ['-c', '. "$1"; . "$1"; echo "$KEEP:$PATH"', shell, rc],
+      { env: f.env, encoding: 'utf8' });
+    expect(load().stdout.trim()).toBe(`yes:${f.root}/shims:${dir}:${f.binDir}`);
+    fs.unlinkSync(path.join(dir, 'lsec'));
+    expect(load().stderr).toBe('');
+  });
+
+  it('respects ZDOTDIR and existing manual initialization', () => {
+    const f = fixture({ binary });
+    const rc = path.join(f.tmpDir, '.zshrc');
+    fs.writeFileSync(rc, 'eval "$(lsec shim init)"\n');
+    expect(f.run({ SHELL: '/bin/zsh', ZDOTDIR: f.tmpDir }).status).toBe(0);
+    const content = fs.readFileSync(rc, 'utf8');
+    expect(content.match(/shim init/g)).toHaveLength(1);
+    expect(content).toContain(f.installDir);
+    expect(fs.existsSync(path.join(f.root, '.zshrc'))).toBe(false);
+  });
+
+  it('leaves profiles untouched on opt-out, unsupported shells or failed install', () => {
+    const f = fixture();
+    expect(f.run({ SHELL: '/bin/bash', LSEC_NO_MODIFY_PATH: '1' }).status).toBe(0);
+    expect(f.run({ SHELL: '/bin/fish' }).stdout).toContain('shim init');
+    f.stub('curl', 'process.exit(1)');
+    expect(f.run({ SHELL: '/bin/bash' }).status).not.toBe(0);
+    expect(fs.existsSync(path.join(f.root, '.bashrc'))).toBe(false);
+  });
+
+  it('keeps installation successful when the rc file cannot be updated', () => {
+    const f = fixture();
+    fs.mkdirSync(path.join(f.root, '.bashrc'));
+    const result = f.run({ SHELL: '/bin/bash' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('shim init');
   });
 });

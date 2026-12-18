@@ -46,9 +46,16 @@ The installer stages and validates the binary in the destination directory, then
 curl -fsSL https://raw.githubusercontent.com/gendosu/lsec/main/install.sh | sh
 ```
 
-Environment variables change the destination and the version (put them on the `sh` side of the pipe):
+After installation, the script detects the calling shell (falling back to `$SHELL`) and adds a block to `${ZDOTDIR:-$HOME}/.zshrc` for Zsh or `~/.bashrc` for Bash. Open a new shell or run the printed `source` command to add the installation directory and the shim directory returned by `lsec shim init` to PATH. For login Bash, make sure your login profile sources `~/.bashrc`.
+
+Reinstalling preserves the block between `# >>> lsec initialize >>>` and `# <<< lsec initialize <<<`. Remove that block before reinstalling to a different directory. If the shell is unsupported or the file cannot be updated, the installer prints manual setup instructions.
+
+Set environment variables on the `sh` side of the pipe.
 
 ```bash
+# Leave shell profiles untouched
+curl -fsSL https://raw.githubusercontent.com/gendosu/lsec/main/install.sh | LSEC_NO_MODIFY_PATH=1 sh
+
 # Change the install directory (default: ~/.local/bin)
 curl -fsSL https://raw.githubusercontent.com/gendosu/lsec/main/install.sh | LSEC_INSTALL_DIR="$HOME/bin" sh
 
@@ -521,10 +528,9 @@ If you already store `github_token`, configure `gh` once to receive it even when
 
 ```sh
 lsec shim add gh --env GH_TOKEN=lsec://global/github_token
-lsec shim init
 ```
 
-Add the export line printed by `init` to your shell startup file and start a new shell. Move any old hand-written wrapper aside first. Before running `gh`, check that the first command points to the generated wrapper and the second to the trusted executable.
+If the installer already configured your shell, skip to the checks below. Otherwise, add the export line printed by `lsec shim init` to your shell startup file and start a new shell. Move any old hand-written wrapper aside first. Before running `gh`, check that the first command points to the generated wrapper and the second to the trusted executable.
 
 ```sh
 command -v gh

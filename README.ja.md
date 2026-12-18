@@ -46,9 +46,16 @@ macOS（Apple Silicon / Intel）・Linux（x86_64 / arm64）共通で、次の1�
 curl -fsSL https://raw.githubusercontent.com/gendosu/lsec/main/install.sh | sh
 ```
 
-環境変数で配置先とバージョンを変更できます（環境変数はパイプの `sh` 側に付けます）。
+インストールが成功すると、呼び出し元のシェル（判定できない場合は `$SHELL`）に応じて、Zsh の `${ZDOTDIR:-$HOME}/.zshrc` または Bash の `~/.bashrc` に設定を追加します。新しいシェルを開くか、表示された `source` コマンドを実行すると、配置先と `lsec shim init` が返す shim ディレクトリが PATH に入ります。ログイン Bash では、ログイン時の設定ファイルから `~/.bashrc` を読み込んでください。
+
+再インストール時は既存の `# >>> lsec initialize >>>` から `# <<< lsec initialize <<<` までのブロックを残します。配置先を変更する場合は、古いブロックを削除してから再インストールしてください。未対応のシェルや設定を書き込めない場合は、手動設定の案内を表示します。
+
+環境変数はパイプの `sh` 側に付けます。
 
 ```bash
+# シェル設定の自動変更を無効化する
+curl -fsSL https://raw.githubusercontent.com/gendosu/lsec/main/install.sh | LSEC_NO_MODIFY_PATH=1 sh
+
 # 配置先を変更する（既定: ~/.local/bin）
 curl -fsSL https://raw.githubusercontent.com/gendosu/lsec/main/install.sh | LSEC_INSTALL_DIR="$HOME/bin" sh
 
@@ -521,10 +528,9 @@ Linux / macOS では、`lsec run` が受け取った各 `SIGTERM` / `SIGINT` を
 
 ```sh
 lsec shim add gh --env GH_TOKEN=lsec://global/github_token
-lsec shim init
 ```
 
-`init` が出力した export 行をシェルの初期化ファイルに追加し、新しいシェルで次の順に確認します。手製のラッパーが残っている場合は先に退避してください。最初のコマンドが専用ラッパーを、次が信頼できる本体を指すことを確認してから `gh` を使います。
+インストーラーで設定済みなら、そのまま次の確認に進めます。手動で設定する場合は `lsec shim init` が出力した export 行をシェルの初期化ファイルに追加し、新しいシェルで次の順に確認します。手製のラッパーが残っている場合は先に退避してください。最初のコマンドが専用ラッパーを、次が信頼できる本体を指すことを確認してから `gh` を使います。
 
 ```sh
 command -v gh

@@ -175,6 +175,7 @@ lsec namespaces
 lsec delete-namespace <namespace> [--yes]
 lsec rotate-key [--yes]
 lsec run [--dotenv <path>] -- <command> [args...]
+lsec shim <add|list|remove|rehash|which|init|exec> [args...]
 ```
 
 ```bash
@@ -513,6 +514,30 @@ Linux / macOS では、`lsec run` が受け取った各 `SIGTERM` / `SIGINT` を
 端末の Ctrl-C は共通のフォアグラウンドプロセスグループを通じて親子の両方へ届くため、転送によって子へ同じシグナルが再度届く場合があります。子の後片付け処理は繰り返しの受信に対応させてください。転送対象は直接の子だけです。シェルや npm などのラッパーが起動した孫以降のプロセスは、ラッパー自身の転送処理にも依存します。daemon 化したプロセス、lsec への `SIGKILL`、Windows のシグナル動作は保証範囲外であり、lsec の停止によってシークレットを持つすべての子孫プロセスが停止する保証はありません。
 
 出力のマスキング（子プロセスの標準出力・標準エラー出力に紛れ込んだシークレット値の置換）は行いません。`stdio` を子プロセスに直結（inherit）しているため、対話的なコマンド（プロンプトの表示・パスワード入力など）もそのまま動作します。
+
+## `shim` でいつものコマンドに秘密を渡す
+
+たとえば `github_token` を登録済みなら、次の設定でスクリプトや Git から起動する `gh` にも値を渡せます。
+
+```sh
+lsec shim add gh --env GH_TOKEN=lsec://global/github_token
+lsec shim init
+```
+
+`init` が出力した export 行をシェルの初期化ファイルに追加し、新しいシェルで次の順に確認します。手製のラッパーが残っている場合は先に退避してください。最初のコマンドが専用ラッパーを、次が信頼できる本体を指すことを確認してから `gh` を使います。
+
+```sh
+command -v gh
+lsec shim which gh
+lsec shim list
+gh auth status
+```
+
+- `add` を再実行すると定義全体を置き換えます。`--env` は複数指定でき、同名なら最後の参照が優先されます。平文、PATH の指定、`--dotenv` は使えません。
+- `~/.config/local-secret/shims.json`（または `LOCAL_SECRET_CONFIG_DIR` 配下）に参照を保存します。ラッパーは `${XDG_DATA_HOME:-$HOME/.local/share}/lsec/shims` に生成します。lsec の移設後や更新中断後は `lsec shim rehash`、解除には `lsec shim remove gh` を使います。
+- 設定した PATH を継承して名前で起動する場合に有効です。GUI アプリや cron などでは PATH が異なる場合があります。絶対パスでの直接起動は対象外です。
+- ラッパーは毎回 `lsec shim exec` で定義を読み、本体を絶対パスで起動します。未登録なら終了値 1、本体がなければ 127 です。子の PATH は維持され、別の shim も利用できます。
+- **PATH の探索先は信頼できるディレクトリだけにしてください。** 空要素や相対パスは作業ディレクトリに依存します。`run` と同じく、親環境の参照も解決され、子の環境には平文が入ります。子孫や同一ユーザーのプロセスから値を読める場合があります。
 
 ## `LOCAL_SECRET_CONFIG_DIR` 環境変数
 

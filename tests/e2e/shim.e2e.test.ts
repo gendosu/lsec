@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanupTmpConfigDir, createTmpConfigDir, runCli } from './helpers.js';
@@ -59,6 +59,22 @@ function startAndWait(command: string, args: string[] = [], input?: string, extr
 }
 
 describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
+  it('PATH のリンク先から .. をたどり、シェルと同じ本体だけに秘密を渡す', async () => {
+    mkdirSync(join(root, 'target/sub'), { recursive: true });
+    mkdirSync(join(root, 'target/bin'));
+    symlinkSync('target/sub', join(root, 'link'));
+    const body = join(root, 'target/bin', name);
+    writeFileSync(body, '#!/bin/sh\nprintf "target:%s" "$TOKEN"\n', { mode: 0o755 });
+    writeCommand(name, 'printf wrong');
+    const path = `${root}/link/../bin`;
+    expect(startAndWait('/bin/sh', ['-c', name], undefined, { ...env, PATH: path }).stdout).toBe('target:parent-token');
+    expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+    expect((await add()).exitCode).toBe(0);
+    env.PATH = `${shimDir}:${path}`;
+    expect((await cli(['shim', 'which', name])).stdout).toBe(`${body}\n`);
+    expect(startAndWait(name).stdout).toBe(`target:${secret}`);
+  });
+
   it('作業ディレクトリの .env にある参照を暗黙に注入しない', async () => {
     writeCommand(name, 'printf "%s|%s" "$TOKEN" "${OTHER-unset}"');
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);

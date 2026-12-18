@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 export function validateCommand(name: string): void {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$/.test(name) || name.toLowerCase() === 'lsec') {
@@ -27,15 +27,29 @@ function isWrapper(file: string): boolean {
   }
 }
 
+function resolvePathEntry(entry: string): string | undefined {
+  // Bun normalizes '..' before following symlinks even in realpathSync.native.
+  let dir = entry.startsWith('/') ? '/' : process.cwd();
+  for (const part of entry.split('/')) {
+    if (part === '..') {
+      if (!fs.statSync(dir).isDirectory()) return undefined;
+      dir = dirname(fs.realpathSync.native(dir));
+    } else {
+      dir = join(dir, part);
+    }
+  }
+  return fs.realpathSync.native(dir);
+}
+
 export function findCommand(name: string, shimDir: string, path: string): string | undefined {
   validateCommand(name);
-  const shims = fs.existsSync(shimDir) ? fs.realpathSync(shimDir) : shimDir;
+  const shims = fs.existsSync(shimDir) ? fs.realpathSync.native(shimDir) : shimDir;
   for (const entry of path.split(':')) {
     try {
-      const dir = fs.realpathSync(entry || '.');
-      if (dir === shims) continue;
+      const dir = resolvePathEntry(entry);
+      if (!dir || dir === shims) continue;
       const file = resolve(dir, name);
-      if (dirname(fs.realpathSync(file)) === shims || !fs.statSync(file).isFile()) continue;
+      if (dirname(fs.realpathSync.native(file)) === shims || !fs.statSync(file).isFile()) continue;
       fs.accessSync(file, fs.constants.X_OK);
       if (!isWrapper(file)) return file;
     } catch (err) {

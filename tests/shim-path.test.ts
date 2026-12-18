@@ -30,6 +30,14 @@ it('skips repeated shims, directory and file aliases and non-executables', () =>
   expect(findCommand('tool', shims, path)).toBe(join(bin, 'tool'));
 });
 
+it('does not collapse missing or non-directory components before ..', () => {
+  fs.writeFileSync(join(root, 'file'), '');
+  fs.writeFileSync(join(bin, 'tool'), '', { mode: 0o755 });
+  for (const part of ['missing', 'file']) {
+    expect(findCommand('tool', shims, `${root}/${part}/../bin`)).toBeUndefined();
+  }
+});
+
 it('skips copied wrappers even when the data directory has changed', () => {
   fs.writeFileSync(join(root, 'tool'), '#!/bin/sh\n# lsec shim tool old-owner\n', { mode: 0o755 });
   fs.writeFileSync(join(bin, 'tool'), '', { mode: 0o755 });

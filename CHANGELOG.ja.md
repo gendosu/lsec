@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
+### 追加
+
+- シェルやスクリプト、ほかのプログラムからコマンドを名前で起動したときに秘密を渡す `lsec shim` を追加。`--env` で複数の参照を登録でき、`shim init` で PATH の設定行を表示し、`shim which` で起動先を確認できる。子プロセスの PATH を維持するため、別の shim も呼び出せる。
+
+### 変更
+
+- 単一バイナリ版で作業ディレクトリの `.env` ファイルを自動的に読み込まないようにした。ファイルを明示的に読み込む場合は `lsec run --dotenv <path> -- <command>` を使用する。
+
 ## [0.6.0] - 2026-11-04
 
 ### 追加
@@ -122,7 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - git 経由インストール時に `dist` がビルドされていなかった問題を、`prepare` スクリプト追加により修正
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/gendosu/lsec/releases/tag/v0.7.0
 [0.6.0]: https://github.com/gendosu/lsec/releases/tag/v0.6.0
 [0.5.1]: https://github.com/gendosu/lsec/releases/tag/v0.5.1
 [0.5.0]: https://github.com/gendosu/lsec/releases/tag/v0.5.0

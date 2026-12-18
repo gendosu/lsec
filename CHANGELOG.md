@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
+### Added
+
+- Use `lsec shim` to inject secrets when a shell, script, or other program invokes a command by name. Register references with repeated `--env` options, configure `PATH` with `shim init`, and check the executable with `shim which`. Wrappers preserve the child's `PATH` so it can invoke other shims.
+
+### Changed
+
+- Standalone binaries no longer load `.env` files automatically from the working directory. To load a file explicitly, use `lsec run --dotenv <path> -- <command>`.
+
 ## [0.6.0] - 2026-11-04
 
 ### Added
@@ -122,7 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed `dist` not being built on git-based installs, by adding a `prepare` script
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/gendosu/lsec/releases/tag/v0.7.0
 [0.6.0]: https://github.com/gendosu/lsec/releases/tag/v0.6.0
 [0.5.1]: https://github.com/gendosu/lsec/releases/tag/v0.5.1
 [0.5.0]: https://github.com/gendosu/lsec/releases/tag/v0.5.0

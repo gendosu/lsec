@@ -28,15 +28,12 @@ function isWrapper(file: string): boolean {
 }
 
 function resolvePathEntry(entry: string): string | undefined {
+  // Let the OS check traversal before normalization can erase an inaccessible component.
+  if (!fs.statSync(entry || '.').isDirectory()) return undefined;
   // Bun normalizes '..' before following symlinks even in realpathSync.native.
   let dir = entry.startsWith('/') ? '/' : process.cwd();
   for (const part of entry.split('/')) {
-    if (part === '..') {
-      if (!fs.statSync(dir).isDirectory()) return undefined;
-      dir = dirname(fs.realpathSync.native(dir));
-    } else {
-      dir = join(dir, part);
-    }
+    dir = part === '..' ? dirname(fs.realpathSync.native(dir)) : join(dir, part);
   }
   return fs.realpathSync.native(dir);
 }

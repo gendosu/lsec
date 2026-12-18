@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanupTmpConfigDir, createTmpConfigDir, runCli } from './helpers.js';
@@ -73,6 +73,31 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     env.PATH = `${shimDir}:${path}`;
     expect((await cli(['shim', 'which', name])).stdout).toBe(`${body}\n`);
     expect(startAndWait(name).stdout).toBe(`target:${secret}`);
+  });
+
+  it('探索権限のないディレクトリを .. で通る候補はシェルと同様に飛ばす', async () => {
+    const blocked = join(root, 'target/sub');
+    mkdirSync(blocked, { recursive: true });
+    symlinkSync('target/sub', join(root, 'link'));
+    const first = join(root, 'target', name);
+    writeFileSync(first, '#!/bin/sh\nprintf "first:%s" "$TOKEN"\n', { mode: 0o755 });
+    const fallback = writeCommand(name, 'printf "fallback:%s" "$TOKEN"');
+    const path = `${root}/link/..:${binDir}`;
+    expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+    expect((await add()).exitCode).toBe(0);
+    chmodSync(blocked, 0o600);
+    try {
+      const shell = startAndWait('/bin/sh', ['-c', name], undefined, { ...env, PATH: path });
+      // Privileged users may traverse directories without the search bit.
+      const privileged = process.getuid?.() === 0 && shell.stdout === 'first:parent-token';
+      const expected = privileged ? 'first' : 'fallback';
+      expect(shell.stdout).toBe(`${expected}:parent-token`);
+      env.PATH = `${shimDir}:${path}`;
+      expect((await cli(['shim', 'which', name])).stdout).toBe(`${privileged ? first : fallback}\n`);
+      expect(startAndWait(name).stdout).toBe(`${expected}:${secret}`);
+    } finally {
+      chmodSync(blocked, 0o700);
+    }
   });
 
   it('作業ディレクトリの .env にある参照を暗黙に注入しない', async () => {

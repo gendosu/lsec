@@ -6,6 +6,7 @@
 #
 # Environment variables:
 #   LSEC_INSTALL_DIR  install destination directory (default: ~/.local/bin)
+#   LSEC_NO_MODIFY_PATH  set to 1 to leave shell profiles untouched
 #   LSEC_VERSION      release tag to install, e.g. v0.3.0 (default: latest)
 set -eu
 
@@ -103,11 +104,101 @@ placing=false
 
 echo "Installed: ${INSTALL_DIR}/lsec"
 
-case ":${PATH}:" in
-  *":${INSTALL_DIR}:"*) ;;
-  *)
-    echo ""
-    echo "NOTE: ${INSTALL_DIR} is not on your PATH. Add it in your shell profile, e.g.:"
-    echo "  export PATH=\"${INSTALL_DIR}:\$PATH\""
-    ;;
-esac
+quote_path() {
+  LSEC_PATH="$1" awk 'BEGIN {
+    q = sprintf("%c", 39)
+    n = split(ENVIRON["LSEC_PATH"], parts, q)
+    printf "%s%s", q, parts[1]
+    for (i = 2; i <= n; i++) printf "%s%s", q "\\" q q, parts[i]
+    print q
+  }'
+}
+
+manual_setup() {
+  case ":${PATH}:" in
+    *":${INSTALL_DIR}:"*) ;;
+    *)
+      printf '\nNOTE: %s is not on your PATH.\n' "$INSTALL_DIR"
+      printf '  export PATH=%s${PATH:+:"$PATH"}\n' "$(quote_path "$INSTALL_DIR")"
+      ;;
+  esac
+  echo 'Run lsec shim init and add the printed PATH setting to your shell profile.'
+}
+
+write_block() {
+  echo '# >>> lsec initialize >>>'
+  printf 'if [ -x %s/lsec ]; then\n' "$quoted"
+  printf '  case ":${PATH-}:" in\n    *:%s:*) ;;\n    *) export PATH=%s${PATH:+:"$PATH"} ;;\n  esac\n' "$quoted" "$quoted"
+  if [ "$manual" = no ]; then
+    # Evaluate only the installed binary's output, with an empty PATH to isolate the shim directory.
+    printf '  if _lsec_shims=$(\n    init=$(%s/lsec shim init 2>/dev/null) || exit 1\n' "$quoted"
+    cat <<'BLOCK'
+    PATH=''
+    eval "$init" && printf '%s' "$PATH"
+  ) && [ -n "$_lsec_shims" ]; then
+    case ":${PATH-}:" in
+      *:"$_lsec_shims":*) ;;
+      *) export PATH="$_lsec_shims${PATH:+:$PATH}" ;;
+    esac
+  fi
+  unset _lsec_shims
+BLOCK
+  fi
+  echo 'fi'
+  echo '# <<< lsec initialize <<<'
+}
+
+configure_shell() {
+  [ "${LSEC_NO_MODIFY_PATH:-}" != 1 ] || return 1
+  parent=$(ps -p "$PPID" -o comm= 2>/dev/null || :)
+  parent=${parent##*/}
+  case "${parent#-}" in
+    bash|zsh) shell=${parent#-} ;;
+    fish|tcsh|csh|ksh|dash|nu) return 1 ;;
+    *) shell=${SHELL:-} ;;
+  esac
+  case "${shell##*/}" in
+    zsh) rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+    bash) rc="$HOME/.bashrc" ;;
+    *) return 1 ;;
+  esac
+
+  case "$INSTALL_DIR" in
+    /*) ;;
+    *) INSTALL_DIR="$PWD/$INSTALL_DIR" ;;
+  esac
+  case "$INSTALL_DIR" in
+    *:*|*'
+'*|*"$(printf '\r')"*) return 1 ;;
+  esac
+  manual=no
+  if [ -e "$rc" ] || [ -L "$rc" ]; then
+    [ -f "$rc" ] && [ -r "$rc" ] || return 1
+    manual=$(awk '
+      /^# >>> lsec initialize >>>$/ { start++ }
+      /^# <<< lsec initialize <<<$/ { stop++ }
+      /^[[:space:]]*eval .*lsec[[:space:]]+shim[[:space:]]+init/ ||
+      /^[[:space:]]*export PATH=.*\/lsec\/shims/ { manual=1 }
+      END {
+        if (start || stop) print (start == 1 && stop == 1 ? "installed" : "invalid")
+        else print (manual ? "yes" : "no")
+      }
+    ' "$rc") || return 1
+  fi
+  case "$manual" in
+    invalid) return 1 ;;
+    installed) printf 'Already configured: %s\n' "$rc" ;;
+    *)
+      quoted=$(quote_path "$INSTALL_DIR") || return 1
+      block=$(write_block) || return 1
+      printf '\n%s\n' "$block" >> "$rc" || return 1
+      printf 'Updated: %s\n' "$rc"
+      ;;
+  esac
+  printf 'Restart your shell or run: source %s\n' "$(quote_path "$rc")"
+  if [ "${shell##*/}" = bash ]; then
+    echo 'For login Bash, make sure your login profile sources ~/.bashrc.'
+  fi
+}
+
+configure_shell || manual_setup

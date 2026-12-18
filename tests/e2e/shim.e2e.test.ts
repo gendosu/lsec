@@ -84,6 +84,15 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     expect(startAndWait(name)).toEqual({ exitCode: 0, stdout: `${secret}|unset`, stderr: '' });
   });
 
+  it.each(['unset PATH', 'PATH='])('init は %s でも作業ディレクトリを探索先に加えない', async setup => {
+    writeFileSync(join(root, name), '#!/bin/sh\nprintf wrong\n', { mode: 0o755 });
+    expect((await add()).exitCode).toBe(0);
+    const init = await cli(['shim', 'init']);
+    expect(init.exitCode).toBe(0);
+    const script = `${setup}\n${init.stdout}\nprintf '%s' "$PATH"\nexec ${name}`;
+    expect(startAndWait('/bin/sh', ['-c', script])).toMatchObject({ stdout: shimDir, exitCode: 127 });
+  });
+
   it('add/list/which/init/rehash/remove と登録の置換が動作する', async () => {
     const body = writeCommand(name, 'printf "%s" "$TOKEN"');
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);

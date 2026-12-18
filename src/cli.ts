@@ -335,7 +335,7 @@ shim.command('list').description('List commands and references').action(() => {
 shim.command('remove <name>').description('Remove a shim').action(name => shimStore().remove(name));
 shim.command('rehash').description('Rebuild wrappers after moving lsec').action(() => shimStore().rehash());
 shim.command('init').description('Print the shell PATH setup').action(() => {
-  console.log(`export PATH=${quoteShell(shimDirectory())}:"$PATH"`);
+  console.log(`export PATH=${quoteShell(shimDirectory())}\${PATH:+:"$PATH"}`);
 });
 shim.command('which <name>').description('Print the executable behind a shim').action(name => {
   const file = lookup(name);

@@ -1,9 +1,6 @@
 /**
  * Encryption/decryption and master key management for local-secret.
  *
- * See design spec §4 (ストレージ仕様 - 暗号フォーマット) and §7 (エラー処理):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
- *
  * Ported from local-secret's src/lib/credentials.ts (loadOrCreateMasterKey /
  * encryptPassword / decryptPassword). The master key path and the AES key
  * used for encrypt/decrypt are injected as parameters here (instead of a

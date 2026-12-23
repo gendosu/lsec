@@ -1,9 +1,6 @@
 /**
  * High-level SecretStore API for local-secret.
  *
- * See design spec §3 (アーキテクチャ) and §5 (ライブラリ API - SecretStore クラス):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
- *
  * Dependency direction: secret-store -> (crypto + store-file) -> paths.
  * This module composes crypto.ts (encrypt/decrypt/master key) and
  * store-file.ts (secrets.json read/write) into the public SecretStore class;
@@ -40,7 +37,7 @@ export interface SecretOpts {
  *
  * `namespace` is omitted on every method except the constructor and
  * {@link SecretStore.namespaces}; when omitted, the `global` namespace is
- * used (see design spec §5).
+ * used.
  */
 export class SecretStore {
   private readonly configDir: string;

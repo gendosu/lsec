@@ -1,8 +1,5 @@
 /**
  * Shared data types for local-secret.
- *
- * See design spec §4 (ストレージ仕様 - secrets.json の構造):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
  */
 
 /**

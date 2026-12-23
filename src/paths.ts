@@ -1,9 +1,6 @@
 /**
  * Config directory resolution for local-secret.
  *
- * See design spec §3 (モジュール構成) and §4 (ストレージ仕様):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
- *
  * Mirrors the pattern used by local-secret's src/lib/credentials.ts
  * (path.join(os.homedir(), '.config', ...) / fs.mkdirSync with mode 0o700).
  */

@@ -34,7 +34,7 @@ function makeTempConfigDir(): string {
 }
 
 describe('constants', () => {
-  it('matches the design spec §4 encryption format constants', () => {
+  it('uses a 32-byte key, 12-byte IV, and 16-byte auth tag', () => {
     expect(KEY_BYTES).toBe(32);
     expect(IV_BYTES).toBe(12);
     expect(TAG_BYTES).toBe(16);

@@ -1,8 +1,5 @@
 /**
  * Custom error classes for local-secret.
- *
- * See design spec §7 (エラー処理) and §3 (モジュール構成):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
  */
 
 /**

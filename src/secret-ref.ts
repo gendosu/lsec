@@ -3,7 +3,7 @@
  * (and the underlying `resolveEnv` library API) to recognize and decompose
  * references embedded in environment variable values or `--dotenv` entries.
  *
- * See design spec (task #2 planning): the scheme name matches the CLI
+ * The scheme name matches the CLI
  * command name (`lsec`), mirroring 1Password CLI's `op://` convention.
  *
  * This module is intentionally pure string parsing with no dependency on

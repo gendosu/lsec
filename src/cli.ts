@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 /**
  * Commander-based CLI (bin: lsec) for local-secret.
- *
- * See design spec §6 (CLI 仕様) and §3 (依存方向 - cli -> secret-store):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
  */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';

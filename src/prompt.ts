@@ -3,8 +3,6 @@
  *
  * Ported from local-secret's src/lib/prompt.ts (promptHiddenPassword), which
  * this library generalizes from IMAP passwords to arbitrary secret values.
- * See design spec §6 (CLI 仕様 - set の値入力):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
  */
 import * as readline from 'node:readline';
 import { PassThrough, type Readable, type Writable } from 'node:stream';

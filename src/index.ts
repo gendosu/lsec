@@ -1,9 +1,6 @@
 /**
  * Public entry point for local-secret.
  *
- * See design spec §3 (モジュール構成) and §5 (ライブラリ API - 既定インスタンスの
- * 関数糖衣): docs/superpowers/specs/2026-06-30-local-secret-design.html
- *
  * This module re-exports the library's public surface:
  * - {@link SecretStore} (the class-based API) and its option types.
  * - {@link StoreData} (the persisted-storage shape).
@@ -43,7 +40,7 @@ export type { ResolveEnvOptions } from './run-env.js';
  * Lazily-created default {@link SecretStore} instance backing the sugar
  * functions below. Created on first use (not on module import), so merely
  * importing this module never touches the filesystem or reads/creates
- * `master.key` (design spec §5, "遅延生成"). Uses the default `configDir`
+ * `master.key`. Uses the default `configDir`
  * (`~/.config/local-secret`); there is no way to inject a custom `configDir`
  * through these functions — construct a {@link SecretStore} directly if you
  * need that.

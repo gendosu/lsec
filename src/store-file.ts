@@ -1,9 +1,6 @@
 /**
  * Atomic read/write of secrets.json for local-secret.
  *
- * See design spec §4 (ストレージ仕様) and §7 (エラー処理):
- * docs/superpowers/specs/2026-06-30-local-secret-design.html
- *
  * Mirrors the pattern used by local-secret's src/lib/config.ts:
  * - readRawConfig (config.ts:45-73): existence check -> readFileSync ->
  *   JSON.parse in a try/catch -> shape validation, all raised as a single

@@ -221,6 +221,8 @@ describe.each([
     const result = within(prompt('Question? ', input, output));
     vi.spyOn(output, 'write').mockImplementation(() => { throw new Error('sensitive-dummy'); });
     input.write('y\x7f');
+    // Hidden input may suppress all writes on backspace. Force a redraw while editing.
+    output.emit('resize');
     await expect(result).rejects.toMatchObject({ exitCode: 1, message: 'Interactive prompt failed.' });
     expect(input.isRaw).toBe(false);
   });

@@ -42,7 +42,7 @@ jobs:
               *-x64) bun_target="bun-${target}-baseline" ;;
               *)     bun_target="bun-${target}" ;;
             esac
-            bun build --compile --no-compile-autoload-dotenv --target="$bun_target" src/cli.ts --outfile "release/lsec-${target}"
+            bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target="$bun_target" src/cli.ts --outfile "release/lsec-${target}"
           done
 
       - name: Run e2e suite against the linux-x64 binary

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### セキュリティ
+
+- 単一バイナリ版で作業ディレクトリの `bunfig.toml` を読み込まないようにした。これまでは、`preload` を含む `bunfig.toml` があるディレクトリで `lsec` や `lsec shim` に登録したコマンドを実行すると、そのコードが `lsec` のプロセス内で実行されていた。信頼できないディレクトリで使う場合は、先に更新が必要。Node.js 用ライブラリと Node.js 上で動かす CLI には影響しない。
+
 ## [0.8.0] - 2026-12-18
 
 ### 追加

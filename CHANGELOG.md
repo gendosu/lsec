@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Standalone binaries no longer load `bunfig.toml` from the working directory. Previously, running `lsec` or a command registered with `lsec shim` in a directory containing a `bunfig.toml` with a `preload` entry executed that code inside the `lsec` process. Upgrade before running either in untrusted directories. The Node.js library and Node.js CLI are unaffected.
+
 ## [0.8.0] - 2026-12-18
 
 ### Added

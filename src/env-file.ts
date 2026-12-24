@@ -42,11 +42,8 @@ const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
  *   `"` or `'` quotes, the quotes are stripped and the content between them
  *   is used verbatim (no unescaping, no interpolation) — so quoting is only
  *   useful for preserving leading/trailing whitespace in a value.
- * - Any other shape (no `=`, or an invalid key name) throws, with the
- *   1-based line number in the message. The message never includes the
- *   line's own content — a malformed line's right-hand side may itself be
- *   (an attempt at) a secret value, so only the line number and, for an
- *   invalid key name, the key itself (never secret) are included.
+ * - Errors report only the 1-based line number and reason. Even text
+ *   before the first `=` can be part of a multiline secret.
  *
  * Both `\n` and `\r\n` line endings are accepted.
  */
@@ -67,7 +64,7 @@ export function parseEnvFile(content: string): EnvFileEntry[] {
 
     const key = line.slice(0, eqIndex).trim();
     if (!KEY_PATTERN.test(key)) {
-      throw new Error(`Invalid .env line ${index + 1}: invalid key name "${key}"`);
+      throw new Error(`Invalid .env line ${index + 1}: invalid key name`);
     }
 
     const rawValue = line.slice(eqIndex + 1).trim();

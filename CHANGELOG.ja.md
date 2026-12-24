@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-24
+
+### セキュリティ
+
+- `.env` の解析エラーに不正なキー名を表示しないようにし、複数行にわたる秘密情報の一部がエラーメッセージに含まれる問題を修正した。
+
 ### 修正
 
 - CLI が同期ストア処理中に `SIGINT` または `SIGTERM` を受けても、ロックを解放してから終了するようにし、後続のコマンドがロック待ちで失敗する問題を修正した。
@@ -148,7 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - git 経由インストール時に `dist` がビルドされていなかった問題を、`prepare` スクリプト追加により修正
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/gendosu/lsec/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gendosu/lsec/releases/tag/v0.8.1
 [0.8.0]: https://github.com/gendosu/lsec/releases/tag/v0.8.0
 [0.7.0]: https://github.com/gendosu/lsec/releases/tag/v0.7.0

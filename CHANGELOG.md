@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-24
+
+### Security
+
+- The `.env` parser no longer includes invalid key names in error messages, preventing disclosure of fragments of multiline secrets.
+
 ### Fixed
 
 - The CLI now releases the store lock before exiting on `SIGINT` or `SIGTERM` during synchronous store access, so subsequent commands can use the store.
@@ -148,7 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed `dist` not being built on git-based installs, by adding a `prepare` script
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/gendosu/lsec/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gendosu/lsec/releases/tag/v0.8.1
 [0.8.0]: https://github.com/gendosu/lsec/releases/tag/v0.8.0
 [0.7.0]: https://github.com/gendosu/lsec/releases/tag/v0.7.0

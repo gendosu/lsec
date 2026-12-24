@@ -77,7 +77,12 @@ describe('parseEnvFile', () => {
     expect(() => parseEnvFile('KEY-WITH-DASH=value')).toThrow();
   });
 
-  it('includes the 1-based line number in the error message for malformed lines', () => {
-    expect(() => parseEnvFile('A=1\nnot-valid\nB=2')).toThrow(/line 2/);
+  it('reports only the line number and reason when "=" is missing', () => {
+    expect(() => parseEnvFile('A=1\nnot-valid\nB=2')).toThrow(/^Invalid \.env line 2: expected KEY=VALUE$/);
+  });
+
+  it('does not echo a multiline secret fragment as an invalid key', () => {
+    const content = 'KEY="-----BEGIN\nMIIsecretbase64fragment+/x==\n';
+    expect(() => parseEnvFile(content)).toThrow(/^Invalid \.env line 2: invalid key name$/);
   });
 });

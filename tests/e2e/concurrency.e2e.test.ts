@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SecretStore, StoreError } from '../../dist/index.js';
-import { cleanupTmpConfigDir, createTmpConfigDir, runCli } from './helpers.js';
+import { cleanupTmpConfigDir, createTmpConfigDir, runCli, startCli } from './helpers.js';
 import { cleanupStoreWorkers, launchStoreWorker, runStoreWorker } from './store-process.js';
 
 let root: string;
@@ -139,6 +141,48 @@ describe('independent processes sharing a store', () => {
     expect((await owner.done).code).toBe(0);
     for (const worker of workers) expect((await worker.done).code).toBe(0);
     expect(new SecretStore({ configDir }).list().sort()).toEqual(['alias-0', 'alias-1', 'seed']);
+  });
+
+  it.each(['SIGINT', 'SIGTERM'] as const)('releases the lock after %s during CLI get', async (signal) => {
+    new SecretStore({ configDir }).set('seed', 'seed-dummy');
+    const data = path.join(configDir, 'secrets.json');
+    const saved = path.join(root, 'saved.json');
+    fs.renameSync(data, saved);
+    execFileSync('mkfifo', [data]);
+    const child = startCli(['get', 'seed'], configDir);
+    const closed = once(child, 'close');
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 15000);
+    let writer: number | undefined;
+    try {
+      // Keep the synchronous read inside the lock until the signal has been sent.
+      const deadline = performance.now() + 10000;
+      while (writer === undefined) {
+        try {
+          writer = fs.openSync(data, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENXIO' || performance.now() > deadline) throw error;
+          await delay(10);
+        }
+      }
+      fs.writeSync(writer, fs.readFileSync(saved));
+      await delay(50);
+      const lock = path.join(configDir, '.lsec.lock');
+      expect(fs.existsSync(lock)).toBe(true);
+      expect(child.kill(signal)).toBe(true);
+      await delay(50);
+      fs.closeSync(writer);
+      writer = undefined;
+      const [code] = await closed;
+      expect(fs.existsSync(lock)).toBe(false);
+      expect(code).toBe(signal === 'SIGINT' ? 130 : 143);
+      fs.renameSync(saved, data);
+      expect(await runCli(['get', 'seed'], configDir)).toMatchObject({ exitCode: 0, stdout: 'seed-dummy' });
+    } finally {
+      clearTimeout(timeout);
+      if (writer !== undefined) fs.closeSync(writer);
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed;
+    }
   });
 
   it('does not steal a SIGKILLed owner lock and fails within the default deadline without changing files', async () => {

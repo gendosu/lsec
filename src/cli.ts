@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { resolveConfigDir } from './paths.js';
 import { findCommand } from './shim-path.js';
 import { quoteShell, ShimStore } from './shim-store.js';
@@ -21,6 +22,23 @@ import { runChildProcess } from './run-child-process.js';
  * usable by anyone who wants a non-default storage location.
  */
 const CONFIG_DIR_ENV_VAR = 'LOCAL_SECRET_CONFIG_DIR';
+
+async function storeOperation<T>(operation: () => T): Promise<T> {
+  const interrupt = () => process.exit(130);
+  const terminate = () => process.exit(143);
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', terminate);
+  try {
+    return operation();
+  } finally {
+    // Signal callbacks cannot run during synchronous I/O. Allow a poll phase
+    // after lock release, before printing secrets or starting a child.
+    await setImmediate();
+    await setImmediate();
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', terminate);
+  }
+}
 
 function createStore(): SecretStore {
   const configDir = process.env[CONFIG_DIR_ENV_VAR];
@@ -91,7 +109,7 @@ program
   .action(async (key: string, opts: { ns?: string; stdin?: boolean }) => {
     const value = await resolveSetValue(Boolean(opts.stdin));
     const store = createStore();
-    store.set(key, value, { namespace: opts.ns });
+    await storeOperation(() => store.set(key, value, { namespace: opts.ns }));
     const location = opts.ns ? ` in namespace "${opts.ns}"` : '';
     process.stderr.write(`Secret "${key}" saved${location}.\n`);
   });
@@ -103,9 +121,9 @@ program
   )
   .argument('<key>', 'Secret key name')
   .option('--ns <namespace>', 'Namespace to read the secret from (default: global)')
-  .action((key: string, opts: { ns?: string }) => {
+  .action(async (key: string, opts: { ns?: string }) => {
     const store = createStore();
-    const value = store.get(key, { namespace: opts.ns });
+    const value = await storeOperation(() => store.get(key, { namespace: opts.ns }));
     process.stdout.write(value);
     if (process.stdout.isTTY) process.stdout.write('\n');
   });
@@ -117,9 +135,10 @@ program
   )
   .argument('<key>', 'Secret key name')
   .option('--ns <namespace>', 'Namespace to check (default: global)')
-  .action((key: string, opts: { ns?: string }) => {
+  .action(async (key: string, opts: { ns?: string }) => {
     const store = createStore();
-    if (!store.has(key, { namespace: opts.ns })) {
+    const present = await storeOperation(() => store.has(key, { namespace: opts.ns }));
+    if (!present) {
       process.exitCode = 1;
     }
   });
@@ -130,14 +149,14 @@ program
   .option('--ns <namespace>', 'Namespace to list (default: global)')
   .option('--all', 'List keys across every namespace, including global')
   .option('--refs', 'Print each key as a copy-pastable lsec://<namespace>/<key> reference (the format `lsec run` resolves)')
-  .action((opts: { ns?: string; all?: boolean; refs?: boolean }) => {
+  .action(async (opts: { ns?: string; all?: boolean; refs?: boolean }) => {
     if (opts.ns && opts.all) {
       throw new Error('--ns and --all are mutually exclusive.');
     }
     const store = createStore();
     // namespace `undefined` = the global container; formatSecretRef and the
     // grouped display below both render it as "global".
-    const sections: Array<[string | undefined, string[]]> = opts.all
+    const sections = await storeOperation((): Array<[string | undefined, string[]]> => opts.all
       ? [
           [undefined, store.list()],
           ...store.namespaces().map((namespace): [string | undefined, string[]] => [
@@ -145,7 +164,7 @@ program
             store.list({ namespace }),
           ]),
         ]
-      : [[opts.ns, store.list({ namespace: opts.ns })]];
+      : [[opts.ns, store.list({ namespace: opts.ns })]]);
 
     if (opts.refs) {
       for (const [namespace, keys] of sections) {
@@ -180,9 +199,9 @@ program
   .description('Remove a secret. Succeeds (idempotently) even if <key> was not registered.')
   .argument('<key>', 'Secret key name')
   .option('--ns <namespace>', 'Namespace to delete from (default: global)')
-  .action((key: string, opts: { ns?: string }) => {
+  .action(async (key: string, opts: { ns?: string }) => {
     const store = createStore();
-    const removed = store.delete(key, { namespace: opts.ns });
+    const removed = await storeOperation(() => store.delete(key, { namespace: opts.ns }));
     process.stderr.write(
       removed ? `Secret "${key}" deleted.\n` : `Secret "${key}" was not found; nothing to delete.\n`
     );
@@ -203,7 +222,7 @@ program
           'Input is not a terminal, so an interactive prompt cannot be shown. Pass --yes instead.'
         );
       }
-      const keyCount = store.list({ namespace }).length;
+      const keyCount = await storeOperation(() => store.list({ namespace }).length);
       const confirmed = await promptConfirm(
         `Delete namespace "${namespace}" and its ${keyCount} key(s)? [y/N] `
       );
@@ -212,7 +231,7 @@ program
         return;
       }
     }
-    const removed = store.deleteNamespace(namespace);
+    const removed = await storeOperation(() => store.deleteNamespace(namespace));
     process.stderr.write(
       removed
         ? `Namespace "${namespace}" deleted.\n`
@@ -238,7 +257,7 @@ program
         return;
       }
     }
-    const count = store.rotateMasterKey();
+    const count = await storeOperation(() => store.rotateMasterKey());
     process.stderr.write(`master.key rotated; re-encrypted ${count} secret(s).\n`);
   });
 
@@ -283,11 +302,11 @@ program
 
 async function run(command: string, args: string[], envFileEntries?: EnvFileEntry[]) {
   const store = createStore();
-  const env = resolveEnv({
+  const env = await storeOperation(() => resolveEnv({
     processEnv: process.env,
     envFileEntries,
     resolveSecret: (ref) => store.get(ref.key, { namespace: ref.namespace }),
-  });
+  }));
   validateRunEnv(env);
   process.exitCode = await runChildProcess(command, args, env);
 }
@@ -321,16 +340,17 @@ shim.command('add <name>')
   .description('Create or replace a shim')
   .requiredOption('--env <NAME=lsec://namespace/key>', 'Secret reference (repeatable)',
     (entry: string, entries: string[]) => [...entries, entry], [] as string[])
-  .action((name, opts) => shimStore().add(name, opts.env));
+  .action((name, opts) => storeOperation(() => shimStore().add(name, opts.env)));
 
-shim.command('list').description('List commands and references').action(() => {
-  for (const [name, refs] of Object.entries(shimStore().list())) {
+shim.command('list').description('List commands and references').action(async () => {
+  const definitions = await storeOperation(() => shimStore().list());
+  for (const [name, refs] of Object.entries(definitions)) {
     console.log(name, ...Object.entries(refs).map(([key, value]) => `${key}=${value}`));
   }
 });
 
-shim.command('remove <name>').description('Remove a shim').action(name => shimStore().remove(name));
-shim.command('rehash').description('Rebuild wrappers after moving lsec').action(() => shimStore().rehash());
+shim.command('remove <name>').description('Remove a shim').action(name => storeOperation(() => shimStore().remove(name)));
+shim.command('rehash').description('Rebuild wrappers after moving lsec').action(() => storeOperation(() => shimStore().rehash()));
 shim.command('init').description('Print the shell PATH setup').action(() => {
   console.log(`export PATH=${quoteShell(shimDirectory())}\${PATH:+:"$PATH"}`);
 });
@@ -343,7 +363,7 @@ shim.command('exec <name> [args...]')
   .description('Run the configured command with its secrets')
   .passThroughOptions()
   .action(async (name: string, args: string[]) => {
-    const definitions = shimStore().list();
+    const definitions = await storeOperation(() => shimStore().list());
     if (!Object.hasOwn(definitions, name)) throw new Error('Shim is not registered.');
     const file = lookup(name);
     if (!file) return;
@@ -353,9 +373,10 @@ shim.command('exec <name> [args...]')
 program
   .command('namespaces')
   .description('List namespace names that have been used at least once')
-  .action(() => {
+  .action(async () => {
     const store = createStore();
-    for (const namespace of store.namespaces()) {
+    const namespaces = await storeOperation(() => store.namespaces());
+    for (const namespace of namespaces) {
       console.log(namespace);
     }
   });

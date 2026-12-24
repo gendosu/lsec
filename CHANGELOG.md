@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The CLI now releases the store lock before exiting on `SIGINT` or `SIGTERM` during synchronous store access, so subsequent commands can use the store.
+
 ## [0.8.1] - 2026-12-24
 
 ### Security

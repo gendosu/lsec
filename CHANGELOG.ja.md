@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 修正
+
+- CLI が同期ストア処理中に `SIGINT` または `SIGTERM` を受けても、ロックを解放してから終了するようにし、後続のコマンドがロック待ちで失敗する問題を修正した。
+
 ## [0.8.1] - 2026-12-24
 
 ### セキュリティ

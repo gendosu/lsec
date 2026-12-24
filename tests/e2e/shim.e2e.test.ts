@@ -118,6 +118,15 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     expect(startAndWait('/bin/sh', ['-c', script])).toMatchObject({ stdout: shimDir, exitCode: 127 });
   });
 
+  it('作業ディレクトリの bunfig.toml にある preload を実行しない', async () => {
+    writeCommand(name, 'printf "%s" "$TOKEN"');
+    expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+    expect((await add()).exitCode).toBe(0);
+    writeFileSync(join(root, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
+    writeFileSync(join(root, 'preload.ts'), 'console.error("PRELOAD EXECUTED");\n');
+    expect(startAndWait(name)).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+  });
+
   it('add/list/which/init/rehash/remove と登録の置換が動作する', async () => {
     const body = writeCommand(name, 'printf "%s" "$TOKEN"');
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);

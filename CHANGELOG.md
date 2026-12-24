@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-24
+
 ### Security
 
 - Standalone binaries no longer load `bunfig.toml` from the working directory. Previously, running `lsec` or a command registered with `lsec shim` in a directory containing a `bunfig.toml` with a `preload` entry executed that code inside the `lsec` process. Upgrade before running either in untrusted directories. The Node.js library and Node.js CLI are unaffected.
@@ -142,7 +144,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed `dist` not being built on git-based installs, by adding a `prepare` script
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/gendosu/lsec/releases/tag/v0.8.1
 [0.8.0]: https://github.com/gendosu/lsec/releases/tag/v0.8.0
 [0.7.0]: https://github.com/gendosu/lsec/releases/tag/v0.7.0
 [0.6.0]: https://github.com/gendosu/lsec/releases/tag/v0.6.0

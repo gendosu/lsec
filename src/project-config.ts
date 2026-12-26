@@ -12,7 +12,7 @@ export interface ProjectConfig {
   entries: EnvFileEntry[];
 }
 
-function escapePath(file: string): string {
+export function escapePath(file: string): string {
   // JSON.stringify leaves DEL and C1 controls as they are.
   return JSON.stringify(file).slice(1, -1)
     .replace(/[\x7f-\x9f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);

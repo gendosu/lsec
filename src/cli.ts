@@ -11,9 +11,9 @@ import { findCommand } from './shim-path.js';
 import { quoteShell, ShimStore } from './shim-store.js';
 import { Command } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
-import { formatSecretRef, parseEnvFile, resolveEnv, validateRunEnv, SecretStore, type EnvFileEntry } from './index.js';
+import { formatSecretRef, parseEnvFile, parseSecretRef, resolveEnv, validateRunEnv, SecretStore, type EnvFileEntry } from './index.js';
 import { PromptError, promptConfirm, promptHiddenPassword } from './prompt.js';
-import { loadProjectConfig } from './project-config.js';
+import { escapePath, loadProjectConfig, type ProjectConfig } from './project-config.js';
 import { runChildProcess } from './run-child-process.js';
 
 /**
@@ -146,7 +146,7 @@ program
 
 program
   .command('list')
-  .description('List registered secret key names')
+  .description('List registered secret key names; in a terminal, also show the references in the .lsec.json in use')
   .option('--ns <namespace>', 'Namespace to list (default: global)')
   .option('--all', 'List keys across every namespace, including global')
   .option('--refs', 'Print each key as a copy-pastable lsec://<namespace>/<key> reference (the format `lsec run` resolves)')
@@ -178,10 +178,20 @@ program
           }
         }
       }
-    } else if (opts.all) {
+      return;
+    }
+
+    const project = process.stdout.isTTY ? projectForList(opts.ns) : undefined;
+    if (project) {
+      console.log(`project (${escapePath(project.path)}):`);
+      for (const { key, value } of project.entries) {
+        console.log(`  ${key} -> ${value}`);
+      }
+    }
+    if (opts.all || project) {
       for (const [namespace, keys] of sections) {
         if (keys.length === 0) continue;
-        console.log(`${namespace ?? 'global'}:`);
+        console.log(`${namespace || 'global'}:`);
         for (const key of keys) {
           console.log(`  ${key}`);
         }
@@ -194,6 +204,18 @@ program
       }
     }
   });
+
+function projectForList(namespace?: string): ProjectConfig | undefined {
+  try {
+    const project = loadProjectConfig();
+    if (!project) return undefined;
+    const entries = project.entries.filter(({ value }) => !namespace || parseSecretRef(value).namespace === namespace);
+    return entries.length > 0 ? { ...project, entries } : undefined;
+  } catch (err) {
+    console.error(`Warning: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
 
 program
   .command('delete')

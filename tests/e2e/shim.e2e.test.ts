@@ -259,7 +259,7 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
     expect((await add()).exitCode).toBe(0);
 
-    const child = spawn(name, { env, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(name, { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let stdout = '';
     const timeout = setTimeout(() => {
       if (child.pid) {

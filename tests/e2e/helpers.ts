@@ -21,7 +21,7 @@ const CLI_PATH = path.resolve(path.dirname(new URL(import.meta.url).pathname), '
  * instead of `node dist/cli.js` — used to run the same suite against the
  * bun-compiled single binary (e.g. `LSEC_E2E_CLI=$PWD/bin/lsec pnpm test:e2e`).
  */
-const CLI_OVERRIDE = process.env.LSEC_E2E_CLI;
+const CLI_OVERRIDE = process.env.LSEC_E2E_CLI && path.resolve(process.env.LSEC_E2E_CLI);
 
 export interface RunResult {
   stdout: string;
@@ -44,11 +44,11 @@ export function startCli(
   args: string[],
   configDir: string,
   extraEnv?: Record<string, string>,
-  options: { detached?: boolean } = {}
+  options: { detached?: boolean; cwd?: string } = {}
 ): ChildProcessWithoutNullStreams {
-  const execPath = CLI_OVERRIDE ?? process.execPath;
+  const execPath = CLI_OVERRIDE || process.execPath;
   const execArgs = CLI_OVERRIDE ? args : [CLI_PATH, ...args];
-  if (!fs.existsSync(CLI_OVERRIDE ?? CLI_PATH)) {
+  if (!fs.existsSync(CLI_OVERRIDE || CLI_PATH)) {
     throw new Error(
       CLI_OVERRIDE
         ? `LSEC_E2E_CLI=${CLI_OVERRIDE} does not exist. Run "pnpm build:bun" (or fix the path) first.`
@@ -56,6 +56,8 @@ export function startCli(
     );
   }
   const child = spawn(execPath, execArgs, {
+    // The repository or its parents may contain a developer's own .lsec.json.
+    cwd: os.tmpdir(),
     ...options,
     env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir, ...extraEnv },
   });
@@ -81,10 +83,11 @@ export function runCli(
   args: string[],
   configDir: string,
   input?: string,
-  extraEnv?: Record<string, string>
+  extraEnv?: Record<string, string>,
+  cwd?: string
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = startCli(args, configDir, extraEnv);
+    const child = startCli(args, configDir, extraEnv, cwd === undefined ? {} : { cwd });
 
     let stdout = '';
     let stderr = '';

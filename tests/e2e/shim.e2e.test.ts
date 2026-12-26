@@ -52,8 +52,8 @@ function writeCommand(command: string, script: string) {
   return file;
 }
 
-function startAndWait(command: string, args: string[] = [], input?: string, extraEnv = env) {
-  const result = spawnSync(command, args, { cwd: root, env: extraEnv, encoding: 'utf8', input, timeout: 5000, killSignal: 'SIGKILL' });
+function startAndWait(command: string, args: string[] = [], input?: string, extraEnv = env, cwd = root) {
+  const result = spawnSync(command, args, { cwd, env: extraEnv, encoding: 'utf8', input, timeout: 5000, killSignal: 'SIGKILL' });
   if (result.error) throw result.error;
   return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -247,6 +247,108 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
 
     expect(startAndWait(name, ['with spaces'])).toEqual({
       exitCode: 0, stdout: `${secret}|NEXT_DUMMY|with spaces`, stderr: '',
+    });
+  });
+
+  describe('.lsec.json', () => {
+    beforeEach(async () => {
+      for (const project of ['first', 'second']) {
+        mkdirSync(join(root, project, 'packages/app'), { recursive: true });
+        writeProject(project, { env: { TOKEN: `lsec://${project}/token` } });
+        await cli(['set', 'token', '--ns', project, '--stdin'], `${project}-dummy`);
+      }
+    });
+
+    function writeProject(directory: string, content: unknown) {
+      writeFileSync(join(root, directory, '.lsec.json'), typeof content === 'string' ? content : JSON.stringify(content));
+    }
+
+    function startIn(directory: string) {
+      return startAndWait(name, [], undefined, env, join(root, directory));
+    }
+
+    it('プロジェクトごとに登録済みの変数を差し替え、既定の参照が未登録でも起動する', async () => {
+      writeCommand(name, 'printf "%s" "$TOKEN"');
+      expect((await add()).exitCode).toBe(0);
+      for (const project of ['first', 'second']) {
+        for (const directory of [project, `${project}/packages/app`]) {
+          expect(startIn(directory)).toEqual({ exitCode: 0, stdout: `${project}-dummy`, stderr: '' });
+        }
+      }
+      expect(startIn('.')).toMatchObject({ exitCode: 1, stdout: '' });
+    });
+
+    it('.lsec.json にない登録済みの変数は既定の参照を使い、未登録の変数は渡さない', async () => {
+      writeCommand(name, 'printf "%s|%s|%s|%s" "$TOKEN" "$NEXT_TOKEN" "$INHERITED" "${UNREGISTERED-unset}"');
+      expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+      expect((await cli(['shim', 'add', name, '--env', `TOKEN=${reference}`, '--env', `NEXT_TOKEN=${reference}`])).exitCode).toBe(0);
+      writeProject('first', { env: {
+        TOKEN: 'lsec://first/token', INHERITED: 'lsec://first/token', UNREGISTERED: 'lsec://first/missing',
+      } });
+      env.INHERITED = 'parent-value';
+      expect(startIn('first')).toEqual({ exitCode: 0, stdout: `first-dummy|${secret}|parent-value|unset`, stderr: '' });
+    });
+
+    it('__proto__ は登録済みの場合だけ差し替える', async () => {
+      const print = 'console.log(Object.getOwnPropertyDescriptor(process.env, "__proto__")?.value)';
+      writeCommand(name, `exec ${shellQuote(process.execPath)} -e ${shellQuote(print)}`);
+      writeProject('first', '{"env":{"__proto__":"lsec://first/token"}}');
+      expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+      expect((await add()).exitCode).toBe(0);
+      expect(startIn('first')).toEqual({ exitCode: 0, stdout: 'undefined\n', stderr: '' });
+      expect((await add(name, `__proto__=${reference}`)).exitCode).toBe(0);
+      expect(startIn('first')).toEqual({ exitCode: 0, stdout: 'first-dummy\n', stderr: '' });
+    });
+
+    it('run --dotenv から呼んでも、登録済みの変数は .lsec.json の値になる', async () => {
+      writeCommand(name, 'printf "%s" "$TOKEN"');
+      expect((await add()).exitCode).toBe(0);
+      writeFileSync(join(root, '.env'), 'TOKEN=from-dotenv\n');
+      const result = await runCli(['run', '--dotenv', join(root, '.env'), '--', name], configDir, undefined, env, join(root, 'first'));
+      expect(result).toEqual({ exitCode: 0, stdout: 'first-dummy', stderr: '' });
+    });
+
+    it.each([
+      ['登録済みの変数の平文', { env: { TOKEN: 'private-value' } }],
+      ['未登録の変数の平文', { env: { OTHER: 'private-value' } }],
+      ['PATH', { env: { PATH: 'lsec://first/token' } }],
+      ['不正な JSON', '{"env":{"TOKEN":"private-value"'],
+    ])('%s があれば、値を出さずに停止する', async (_label, content) => {
+      writeCommand(name, 'printf started');
+      expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+      expect((await add()).exitCode).toBe(0);
+      writeProject('first', content);
+      const result = startIn('first/packages/app');
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('first/.lsec.json');
+      expect(result.stderr).not.toContain('private-value');
+    });
+
+    it.each([
+      ['リンク切れ', (file: string) => symlinkSync('missing.json', file)],
+      ['FIFO', (file: string) => expect(spawnSync('mkfifo', [file]).status).toBe(0)],
+    ])('%s なら、親の設定も既定の値も使わずに停止する', async (_label, create) => {
+      writeCommand(name, 'printf started');
+      expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+      expect((await add()).exitCode).toBe(0);
+      create(join(root, 'first/packages/app/.lsec.json'));
+      const result = startIn('first/packages/app');
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('packages/app/.lsec.json');
+    });
+
+    it('登録の確認、本体の検索、.lsec.json の読み込みの順にエラーにする', async () => {
+      writeProject('first', 'invalid');
+      const exec = () => runCli(['shim', 'exec', name], configDir, undefined, env, join(root, 'first'));
+      const unregistered = await exec();
+      expect(unregistered.exitCode).toBe(1);
+      expect(unregistered.stderr).toContain('Shim is not registered.');
+      expect((await add()).exitCode).toBe(0);
+      expect((await exec()).exitCode).toBe(127);
+      writeCommand(name, 'printf started');
+      const invalid = await exec();
+      expect(invalid).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(invalid.stderr).toContain('first/.lsec.json');
     });
   });
 

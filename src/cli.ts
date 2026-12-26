@@ -368,7 +368,9 @@ shim.command('exec <name> [args...]')
     if (!Object.hasOwn(definitions, name)) throw new Error('Shim is not registered.');
     const file = lookup(name);
     if (!file) return;
-    await run(file, args, Object.entries(definitions[name]).map(([key, value]) => ({ key, value })));
+    const defaults = Object.entries(definitions[name]).map(([key, value]) => ({ key, value }));
+    const overrides = loadProjectConfig()?.entries.filter(({ key }) => Object.hasOwn(definitions[name], key)) ?? [];
+    await run(file, args, [...defaults, ...overrides]);
   });
 
 program

@@ -13,6 +13,7 @@ import { Command } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
 import { formatSecretRef, parseEnvFile, resolveEnv, validateRunEnv, SecretStore, type EnvFileEntry } from './index.js';
 import { PromptError, promptConfirm, promptHiddenPassword } from './prompt.js';
+import { loadProjectConfig } from './project-config.js';
 import { runChildProcess } from './run-child-process.js';
 
 /**
@@ -264,8 +265,8 @@ program
 program
   .command('run')
   .description(
-    'Run <command> [args...] with lsec://<namespace>/<key> references in the environment (and --dotenv, if given) ' +
-      'resolved into real secret values, only for the duration of the child process (like 1Password\'s `op run`). ' +
+    'Run <command> [args...] with lsec://<namespace>/<key> references in the environment, the nearest .lsec.json in the current or a parent directory, and --dotenv ' +
+      'resolved into real secret values, only for the duration of the child process (like 1Password\'s `op run`). For the same variable, --dotenv overrides .lsec.json, which overrides the environment. ' +
       'Use "--" before <command> so its own flags are passed through instead of being parsed by this command ' +
       '(NOTE: --env-file is deliberately not used as the flag name here — it collides with Node.js\'s own ' +
       '`--env-file` runtime flag, which Node intercepts before this CLI even runs, regardless of where in argv it appears).'
@@ -285,7 +286,7 @@ program
   // instead of silently printing lsec's own version.
   .passThroughOptions()
   .action(async (command: string, args: string[], opts: { dotenv?: string }) => {
-    let envFileEntries: EnvFileEntry[] | undefined;
+    let envFileEntries: EnvFileEntry[] = loadProjectConfig()?.entries ?? [];
     if (opts.dotenv) {
       let content: string;
       try {
@@ -294,7 +295,7 @@ program
         const msg = err instanceof Error ? err.message : String(err);
         throw new Error(`Could not read --dotenv file "${opts.dotenv}": ${msg}`);
       }
-      envFileEntries = parseEnvFile(content);
+      envFileEntries = envFileEntries.concat(parseEnvFile(content));
     }
 
     await run(command, args, envFileEntries);

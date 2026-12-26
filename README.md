@@ -15,6 +15,7 @@ A general-purpose local secret store that encrypts values with AES-256-GCM and d
 - A class-based library API (`SecretStore`), plus a set of functions that delegate to a default instance
 - A Commander-based CLI (bin: `lsec`)
 - A secret-injection command equivalent to the 1Password CLI's `op run` (`lsec run`). It resolves `lsec://<namespace>/<key>` references into environment variables only for the duration of the specified command's execution
+- Per-project secrets: a `.lsec.json` file selects the references used by `lsec run` and `lsec shim`
 
 Values are strings only (structured JSON values and remote sync are out of scope).
 
@@ -210,6 +211,7 @@ lsec has password --ns imap
 lsec list
 lsec list --ns imap
 lsec list --all
+# In a terminal, the references in the .lsec.json in use are shown first (see "Switch secrets per project")
 
 # --refs prints each key as an lsec://<namespace>/<key> reference, one per line
 # (can be pasted directly as an environment variable value for lsec run)
@@ -363,6 +365,8 @@ const env = resolveEnv({
 });
 ```
 
+The library API does not read `.lsec.json`; only the CLI does.
+
 ## Threat Model Notes
 
 The master key (`master.key`) is stored right next to the ciphertext (`secrets.json`), in the same directory. To be explicit: this is not "true encryption" but rather **protection against accidental exposure (splitting the secret in two, plus obfuscation)**.
@@ -374,6 +378,8 @@ The master key (`master.key`) is stored right next to the ciphertext (`secrets.j
 | C: root / full-disk access | Exposed | Exposed (no difference) |
 
 As a personal, local CLI / library, this design places its value on preventing threat A (accidental leaks). **It provides no defense against threats B and C (an attacker with the same user's privileges, or root).** If you need stronger protection, consider a passphrase-derived key or OS keychain integration separately — those are out of scope for this library.
+
+**Running `lsec run` or a shim in an untrusted directory can expose any stored secret.** A `.lsec.json` in the current directory or any parent applies without confirmation, so whoever writes that file chooses which secrets the command receives. See [Risks of automatic loading](#risks-of-automatic-loading).
 
 ## Storage Specification
 
@@ -473,10 +479,11 @@ lsec run [--dotenv <path>] -- <command> [args...]
 
 - We recommend placing `--` before `<command>`. This clearly separates `lsec run`'s own options (like `--dotenv`) from the options of the command you want to run itself (e.g., the `--watch` in `npm run dev --watch`). (Even without `--`, everything after `<command>` is still passed through as-is, but options like `--dotenv` must always be written before `<command>`.)
 - **The option is named `--dotenv`, not `--env-file`.** We wanted to match the 1Password CLI's `op run --env-file` name, but `--env-file` is a flag name reserved by the Node.js runtime itself since v20.6, and Node intercepts it before lsec's own code even starts, no matter where it appears in argv (if you point it at a nonexistent file, the resulting error message and exit code come from Node itself, not from lsec). We chose a different name deliberately to avoid that collision.
-- The child environment combines two sources (matching `op run`'s structure):
+- The child environment combines three sources. For the same variable, later ones take precedence:
   1. **The parent process's environment variables**
-  2. Entries in the `.env` file specified via `--dotenv <path>` (entries from `--dotenv` take precedence over parent environment variables of the same name; the last entry for a duplicate key wins, including empty strings)
-- These overrides are applied **before reference resolution**. Only the final value for each variable is resolved if it is a `lsec://<namespace>/<key>` reference; other final values are passed through unchanged. Overwritten references are never parsed or looked up, so even malformed or unregistered references cause no error if replaced by a valid final value.
+  2. References in the project's `.lsec.json` (see [Switch secrets per project](#switch-secrets-per-project-with-lsecjson))
+  3. Entries in the `.env` file specified via `--dotenv <path>` (the last entry for a duplicate key wins, including empty strings)
+- These overrides are applied **before reference resolution**. Only the final value for each variable is resolved if it is a `lsec://<namespace>/<key>` reference; other final values are passed through unchanged. Overwritten references are never parsed or looked up, so even malformed or unregistered references cause no error if replaced by a valid final value. The exception is `.lsec.json`, which is always validated in full; an unregistered reference in it still causes no error when overridden.
 
 ### The `lsec://<namespace>/<key>` reference syntax
 
@@ -506,7 +513,7 @@ lsec run --dotenv .env -- npm run dev
 
 ### When resolution or startup fails
 
-A reference to a nonexistent namespace/key or a malformed reference (one that doesn't match the `lsec://<namespace>/<key>` shape) in a final value after overrides is detected before the command is launched; an error is printed to stderr and the process exits with 1 (the child process never runs). A nonexistent `--dotenv` path or malformed `.env` content also fails before launch; the entire file is parsed even if later entries overwrite earlier ones. Secret values are never included in error messages.
+A reference to a nonexistent namespace/key or a malformed reference (one that doesn't match the `lsec://<namespace>/<key>` shape) in a final value after overrides is detected before the command is launched; an error is printed to stderr and the process exits with 1 (the child process never runs). A nonexistent `--dotenv` path or malformed `.env` content also fails before launch; the entire file is parsed even if later entries overwrite earlier ones. An invalid or unreadable `.lsec.json` also fails before launch; the error shows its path and a fixed reason, never the configured values. Secret values are never included in error messages.
 
 Stored values are general strings: `SecretStore.set` / `get` can round-trip strings containing NUL (`\0`) bytes. Environment-variable injection has stricter requirements. After applying all `--dotenv` overrides and resolving the final references, `run` rejects NUL-containing or non-string values before launching the child, prints only the variable name and problem type, and exits with 1. This also applies to literal values in `.env` files. For example:
 
@@ -544,8 +551,51 @@ gh auth status
 - Repeating `add` replaces the whole definition. Repeat `--env` for multiple variables. The last reference for each name wins. Plain values, PATH assignments and `--dotenv` are unsupported.
 - References live in `~/.config/local-secret/shims.json` (or under `LOCAL_SECRET_CONFIG_DIR`). Wrappers live in `${XDG_DATA_HOME:-$HOME/.local/share}/lsec/shims`. Run `lsec shim rehash` after moving lsec or interrupting an update. Use `lsec shim remove gh` to unregister.
 - Callers must inherit the configured PATH and invoke the command by name. GUI apps and cron may use a different PATH. Absolute paths bypass the wrapper.
+- A project's [`.lsec.json`](#switch-secrets-per-project-with-lsecjson) replaces the references of registered variables.
 - Each invocation calls `lsec shim exec` to read the definition and launch the executable by absolute path. Missing definitions exit with 1 and missing executables with 127. The child retains PATH so it can call other shims.
 - **Only use trusted directories in PATH.** Empty or relative entries depend on the working directory. As with `run`, inherited references are also resolved. The child's environment contains plaintext values that descendants and other processes running as your user may read.
+
+## Switch secrets per project with `.lsec.json`
+
+Put a `.lsec.json` in a project to choose the secrets that `lsec run` and shims use there. It takes effect as soon as the file exists.
+
+```json
+{
+  "env": {
+    "GITHUB_TOKEN": "lsec://projectA/github_token"
+  }
+}
+```
+
+- lsec searches from the current directory up to the root and uses only the first `.lsec.json` it finds. Files at different levels are not merged. To ignore a parent's file and keep the usual settings, use `{"env": {}}`.
+- `env` is required and no other top-level keys are allowed. Values must be `lsec://<namespace>/<key>` references without control characters; plain values and `PATH` are rejected. The whole file is validated, including variables that are overridden or not registered with the shim.
+- Precedence for the same variable:
+  - `lsec run`: `--dotenv` > `.lsec.json` > parent environment
+  - shims: `.lsec.json` > the references registered with `shim add` > parent environment
+- **For shims, use the same variable name as in `shim add`.** Variables that are not registered with the shim are not passed from `.lsec.json`. For example, if `gh` is registered with `GH_TOKEN`, a `GITHUB_TOKEN` in `.lsec.json` has no effect on the shim, and `gh` receives the default `GH_TOKEN`.
+- When a command started by `lsec run` calls a shim, the shim applies its own precedence again. For its registered variables, this also replaces values from `--dotenv`.
+- If the file is invalid, unreadable, a broken symbolic link, or not a regular file, `run` and shims exit with 1 without starting the command. They do not fall back to a parent's file or the default token. The same applies if lsec cannot check whether the file exists, for example when the current directory has been removed. Valid symbolic links are followed.
+
+### Check which file is in use
+
+In a terminal, `lsec list` shows the path and references of the `.lsec.json` in use before the keys:
+
+```
+$ lsec list
+project (/Users/me/work/projectA/.lsec.json):
+  GITHUB_TOKEN -> lsec://projectA/github_token
+global:
+  github_token
+  openai_key
+```
+
+`--all` also shows every reference in the file, while `--ns` shows only those that point to that namespace. The output does not change when there is nothing to show, when it is piped, or with `--refs`. `list` does not check whether the references are registered. If the file cannot be used, `list` prints a warning to stderr and still lists the keys.
+
+### Risks of automatic loading
+
+lsec does not ask for confirmation before using a `.lsec.json`. If you use `lsec run` or a shim inside an untrusted repository, its `.lsec.json` can pass **any secret in your store** to the command under a variable name of its choice (for shims, only registered variables). Check the file with `lsec list` before running commands there.
+
+The search continues to the root, so files in parent directories that other users can write to, such as `/tmp`, are used as well.
 
 ## The `LOCAL_SECRET_CONFIG_DIR` environment variable
 

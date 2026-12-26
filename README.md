@@ -589,7 +589,7 @@ global:
   openai_key
 ```
 
-`--all` also shows every reference in the file, while `--ns` shows only those that point to that namespace. The output does not change when there is nothing to show, when it is piped, or with `--refs`. `list` does not check whether the references are registered. If the file cannot be used, `list` prints a warning to stderr and still lists the keys.
+`--all` also shows every reference in the file, while `--ns` shows only those that point to that namespace. `--ns global` selects a namespace literally named `global`, so it does not show `lsec://global/<key>` references; omit `--ns` to see them. The output does not change when there is nothing to show, when it is piped, or with `--refs`. `list` does not check whether the references are registered. If the file cannot be used, `list` prints a warning to stderr and still lists the keys.
 
 ### Risks of automatic loading
 

@@ -12,8 +12,10 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { promisify } from 'node:util';
 
+const PTY_HARNESS = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'prompt-pty.py');
 const CLI_PATH = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../dist/cli.js');
 
 /**
@@ -106,4 +108,21 @@ export function runCli(
     }
     child.stdin.end();
   });
+}
+
+/** Runs the CLI in a terminal and sends `input` once `prompt` appears in its output. */
+export async function runCliInPty(
+  args: string[],
+  configDir: string,
+  prompt: string,
+  input = '',
+  cwd = os.tmpdir()
+): Promise<RunResult & { terminalRestored: boolean }> {
+  const command = CLI_OVERRIDE ? [CLI_OVERRIDE, ...args] : [process.execPath, CLI_PATH, ...args];
+  const { stdout } = await promisify(execFile)('python3', [PTY_HARNESS, JSON.stringify({ command, prompt, input })], {
+    cwd,
+    env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir },
+    timeout: 15000,
+  });
+  return JSON.parse(stdout);
 }

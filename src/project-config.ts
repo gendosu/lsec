@@ -13,9 +13,9 @@ export interface ProjectConfig {
 }
 
 export function escapePath(file: string): string {
-  // JSON.stringify leaves DEL and C1 controls as they are.
+  // JSON.stringify leaves DEL, C1, and bidirectional controls as they are.
   return JSON.stringify(file).slice(1, -1)
-    .replace(/[\x7f-\x9f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+    .replace(/[\x7f-\x9f\p{Bidi_Control}]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 function invalid(file: string, reason: string): Error {
@@ -80,7 +80,7 @@ function parseConfig(file: string, content: string): EnvFileEntry[] {
   try {
     return Object.entries(parsed.env).map(([key, value]) => {
       validateAssignment(key, value);
-      if (/\p{Cc}/u.test(value)) throw new Error();
+      if (/[\p{Cc}\p{Bidi_Control}]/u.test(value)) throw new Error();
       return { key, value };
     });
   } catch {

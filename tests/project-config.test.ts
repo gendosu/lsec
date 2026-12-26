@@ -102,13 +102,13 @@ describe('search', () => {
   });
 
   it.skipIf(process.getuid?.() === 0)('rejects a directory where existence cannot be checked', () => {
-    write(root, { env: { TOKEN: reference } });
+    write(project, { env: { TOKEN: reference } });
     enter(nested);
-    fs.chmodSync(project, 0);
+    fs.chmodSync(nested, 0);
     try {
-      expect(() => loadProjectConfig()).toThrow(/^Cannot /);
+      expect(failure()).toContain(`${JSON.stringify(path.join(nested, '.lsec.json'))}: it could not be read`);
     } finally {
-      fs.chmodSync(project, 0o700);
+      fs.chmodSync(nested, 0o700);
     }
   });
 
@@ -164,6 +164,7 @@ describe('validation', () => {
     ['TOKEN', 'lsec://private-value\x07/token'],
     ['TOKEN', 'lsec://work/private-value\x7f'],
     ['TOKEN', 'lsec://work/private-value\x9b'],
+    ['TOKEN', 'lsec://work/private-value\u202e'],
   ])('rejects the entry %j: %j anywhere in the file without repeating it', (key, value) => {
     const file = write(project, { env: { VALID: reference, [key]: value, LAST: reference } });
     expect(failure()).toBe(
@@ -173,12 +174,12 @@ describe('validation', () => {
   });
 
   it('escapes every control character of the path in errors', () => {
-    const directory = path.join(root, 'esc\x1b[31m\n\x7f\u009b');
+    const directory = path.join(root, 'esc\x1b[31m\n\x7f\u009b\u202e');
     fs.mkdirSync(directory);
     write(directory, 'null');
     enter(directory);
     const message = failure();
-    expect(message).not.toMatch(/\p{Cc}/u);
-    expect(message).toContain('esc\\u001b[31m\\n\\u007f\\u009b/.lsec.json"');
+    expect(message).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u);
+    expect(message).toContain('esc\\u001b[31m\\n\\u007f\\u009b\\u202e/.lsec.json"');
   });
 });

@@ -323,7 +323,7 @@ program
     await run(command, args, envFileEntries);
   });
 
-async function run(command: string, args: string[], envFileEntries?: EnvFileEntry[]) {
+async function run(command: string, args: string[], envFileEntries: EnvFileEntry[]) {
   const store = createStore();
   const env = await storeOperation(() => resolveEnv({
     processEnv: process.env,

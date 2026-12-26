@@ -493,7 +493,15 @@ describe('run (op run 相当のシークレット注入コマンド)', () => {
         .toEqual({ exitCode: 0, stdout: 'from-dotenv|second-dummy\n', stderr: '' });
     });
 
-    it('__proto__ という変数名も子へ渡す', async () => {
+    it('__proto__ という変数名の参照も解決する', async () => {
+      writeProject('first', '{"env":{"__proto__":"lsec://first/missing"}}');
+      const result = await runIn('first', print);
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('"__proto__": Secret "missing" was not found in namespace "first"');
+    });
+
+    // Bun's asynchronous child_process.spawn drops a variable named __proto__.
+    it.skipIf(process.env.LSEC_E2E_CLI)('__proto__ という変数名も子へ渡す', async () => {
       writeProject('first', '{"env":{"__proto__":"lsec://first/token"}}');
       const script = 'console.log(Object.getOwnPropertyDescriptor(process.env, "__proto__")?.value)';
       expect((await runIn('first', ['--', process.execPath, '-e', script])).stdout).toBe('first-dummy\n');

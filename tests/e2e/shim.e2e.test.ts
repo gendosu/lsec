@@ -289,7 +289,20 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
       expect(startIn('first')).toEqual({ exitCode: 0, stdout: `first-dummy|${secret}|parent-value|unset`, stderr: '' });
     });
 
-    it('__proto__ は登録済みの場合だけ差し替える', async () => {
+    it('__proto__ の参照は登録済みの場合だけ解決する', async () => {
+      writeCommand(name, 'printf started');
+      writeProject('first', '{"env":{"__proto__":"lsec://first/missing"}}');
+      expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+      expect((await add()).exitCode).toBe(0);
+      expect(startIn('first')).toEqual({ exitCode: 0, stdout: 'started', stderr: '' });
+      expect((await add(name, `__proto__=${reference}`)).exitCode).toBe(0);
+      const result = startIn('first');
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('"__proto__": Secret "missing" was not found in namespace "first"');
+    });
+
+    // Bun's asynchronous child_process.spawn drops a variable named __proto__.
+    it.skipIf(process.env.LSEC_E2E_CLI)('__proto__ は登録済みの場合だけ差し替える', async () => {
       const print = 'console.log(Object.getOwnPropertyDescriptor(process.env, "__proto__")?.value)';
       writeCommand(name, `exec ${shellQuote(process.execPath)} -e ${shellQuote(print)}`);
       writeProject('first', '{"env":{"__proto__":"lsec://first/token"}}');

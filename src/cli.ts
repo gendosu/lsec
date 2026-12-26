@@ -212,7 +212,7 @@ function projectForList(namespace?: string): ProjectConfig | undefined {
     const entries = project.entries.filter(({ value }) => !namespace || parseSecretRef(value).namespace === namespace);
     return entries.length > 0 ? { ...project, entries } : undefined;
   } catch (err) {
-    console.error(`Warning: ${err instanceof Error ? err.message : String(err)}`);
+    process.stderr.write(`Warning: ${err instanceof Error ? err.message : String(err)}\n`);
     return undefined;
   }
 }

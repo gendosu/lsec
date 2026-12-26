@@ -14,7 +14,7 @@ const READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constant
 const INVALID_ASSIGNMENT = 'Invalid shim environment assignment. Expected NAME=lsec://namespace/key with a name other than PATH.';
 const INVALID_DEFINITIONS = 'Invalid shim definitions. Repair shims.json before continuing.';
 
-function validateAssignment(name: string, reference: unknown): asserts reference is string {
+export function validateAssignment(name: string, reference: unknown): asserts reference is string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name === 'PATH' ||
       typeof reference !== 'string' || reference.includes('\0')) {
     throw new Error(INVALID_ASSIGNMENT);
@@ -26,7 +26,7 @@ function validateAssignment(name: string, reference: unknown): asserts reference
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

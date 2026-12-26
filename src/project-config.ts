@@ -1,0 +1,102 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import type { EnvFileEntry } from './env-file.js';
+import { isRecord, validateAssignment } from './shim-store.js';
+
+const FILE_NAME = '.lsec.json';
+const READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
+const UNREADABLE = 'it could not be read; check its permissions and symbolic links';
+
+export interface ProjectConfig {
+  path: string;
+  entries: EnvFileEntry[];
+}
+
+function escapePath(file: string): string {
+  // JSON.stringify leaves DEL and C1 controls as they are.
+  return JSON.stringify(file).slice(1, -1)
+    .replace(/[\x7f-\x9f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+function invalid(file: string, reason: string): Error {
+  return new Error(`Cannot use project config "${escapePath(file)}": ${reason}.`);
+}
+
+function currentDirectory(): string {
+  try {
+    const directory = process.cwd();
+    // A non-UTF-8 name is decoded lossily, so the reported path may not exist
+    // and a config in it would look absent.
+    fs.statSync(directory);
+    return directory;
+  } catch {
+    throw new Error(`Cannot look for ${FILE_NAME}: the current directory is unavailable.`);
+  }
+}
+
+function openConfig(file: string): number | undefined {
+  try {
+    return fs.openSync(file, READ_FLAGS);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && isAbsent(file)) return undefined;
+    throw invalid(file, UNREADABLE);
+  }
+}
+
+function isAbsent(file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
+function readConfig(file: string, fd: number): string {
+  let regular: boolean;
+  let content = '';
+  try {
+    regular = fs.fstatSync(fd).isFile();
+    if (regular) content = fs.readFileSync(fd, 'utf8');
+  } catch {
+    throw invalid(file, UNREADABLE);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!regular) throw invalid(file, 'it is not a regular file');
+  return content;
+}
+
+function parseConfig(file: string, content: string): EnvFileEntry[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    throw invalid(file, 'it is not valid JSON');
+  }
+  if (!isRecord(parsed) || Object.keys(parsed).join() !== 'env' || !isRecord(parsed.env)) {
+    throw invalid(file, 'it must be an object containing only an "env" object');
+  }
+  try {
+    return Object.entries(parsed.env).map(([key, value]) => {
+      validateAssignment(key, value);
+      if (/\p{Cc}/u.test(value)) throw new Error();
+      return { key, value };
+    });
+  } catch {
+    throw invalid(file, 'every "env" entry must map a variable name other than PATH ' +
+      'to an lsec://namespace/key reference without control characters');
+  }
+}
+
+export function loadProjectConfig(): ProjectConfig | undefined {
+  let directory = currentDirectory();
+  while (true) {
+    const file = path.join(directory, FILE_NAME);
+    const fd = openConfig(file);
+    if (fd !== undefined) return { path: file, entries: parseConfig(file, readConfig(file, fd)) };
+    const parent = path.dirname(directory);
+    if (parent === directory) return undefined;
+    directory = parent;
+  }
+}

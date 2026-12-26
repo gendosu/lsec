@@ -1,0 +1,184 @@
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadProjectConfig } from '../src/project-config.js';
+
+const reference = 'lsec://work/token';
+let root: string;
+let project: string;
+let nested: string;
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lsec-project-config-')));
+  project = path.join(root, 'project');
+  nested = path.join(project, 'packages/app');
+  fs.mkdirSync(nested, { recursive: true });
+  enter(project);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+function enter(directory: string) {
+  vi.spyOn(process, 'cwd').mockReturnValue(directory);
+}
+
+function write(directory: string, content: unknown): string {
+  const file = path.join(directory, '.lsec.json');
+  fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+  return file;
+}
+
+function failure(): string {
+  try {
+    loadProjectConfig();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error('Expected loading to fail.');
+}
+
+describe('search', () => {
+  it('returns undefined when no directory up to the root has the file', () => {
+    expect(loadProjectConfig()).toBeUndefined();
+  });
+
+  it('finds the file in a parent and returns its path and entries in order', () => {
+    const file = write(project, { env: { TOKEN: reference, OTHER: 'lsec://global/other' } });
+    enter(nested);
+    expect(loadProjectConfig()).toEqual({
+      path: file,
+      entries: [{ key: 'TOKEN', value: reference }, { key: 'OTHER', value: 'lsec://global/other' }],
+    });
+  });
+
+  it('uses only the nearest file without merging its parents', () => {
+    write(project, { env: { TOKEN: reference, PARENT_ONLY: reference } });
+    const file = write(nested, { env: { TOKEN: 'lsec://nested/token' } });
+    enter(nested);
+    expect(loadProjectConfig()).toEqual({ path: file, entries: [{ key: 'TOKEN', value: 'lsec://nested/token' }] });
+  });
+
+  it('stops at an empty env instead of using a parent', () => {
+    write(project, { env: { TOKEN: reference } });
+    const file = write(nested, { env: {} });
+    enter(nested);
+    expect(loadProjectConfig()).toEqual({ path: file, entries: [] });
+  });
+
+  it('follows a valid symbolic link', () => {
+    const target = path.join(root, 'shared.json');
+    fs.writeFileSync(target, JSON.stringify({ env: { TOKEN: reference } }));
+    const file = path.join(project, '.lsec.json');
+    fs.symlinkSync(target, file);
+    expect(loadProjectConfig()).toEqual({ path: file, entries: [{ key: 'TOKEN', value: reference }] });
+  });
+
+  it.each([
+    ['a dangling symbolic link', (file: string) => fs.symlinkSync('missing.json', file), 'could not be read'],
+    ['a symbolic link loop', (file: string) => fs.symlinkSync('.lsec.json', file), 'could not be read'],
+    ['a directory', (file: string) => fs.mkdirSync(file), 'not a regular file'],
+    ['a FIFO', (file: string) => expect(spawnSync('mkfifo', [file]).status).toBe(0), 'not a regular file'],
+  ])('rejects %s without using a parent', (_label, create, reason) => {
+    write(project, { env: { TOKEN: reference } });
+    const file = path.join(nested, '.lsec.json');
+    create(file);
+    enter(nested);
+    const message = failure();
+    expect(message).toContain(JSON.stringify(file));
+    expect(message).toContain(reason);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('rejects an unreadable file without using a parent', () => {
+    write(project, { env: { TOKEN: reference } });
+    const file = write(nested, { env: {} });
+    fs.chmodSync(file, 0);
+    enter(nested);
+    expect(failure()).toContain(`${JSON.stringify(file)}: it could not be read`);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('rejects a directory where existence cannot be checked', () => {
+    write(root, { env: { TOKEN: reference } });
+    enter(nested);
+    fs.chmodSync(project, 0);
+    try {
+      expect(() => loadProjectConfig()).toThrow(/^Cannot /);
+    } finally {
+      fs.chmodSync(project, 0o700);
+    }
+  });
+
+  it('rejects an unavailable current directory', () => {
+    vi.spyOn(process, 'cwd').mockImplementation(() => {
+      throw Object.assign(new Error('detail-to-omit'), { code: 'ENOENT' });
+    });
+    expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
+  });
+
+  it('rejects a current directory whose reported path does not exist, without using a parent', () => {
+    write(project, { env: { TOKEN: reference } });
+    enter(path.join(project, 'removed'));
+    expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
+  });
+});
+
+describe('validation', () => {
+  it('keeps a variable named __proto__', () => {
+    write(project, `{"env":{"__proto__":"${reference}"}}`);
+    expect(loadProjectConfig()?.entries).toEqual([{ key: '__proto__', value: reference }]);
+  });
+
+  it.each(['', '{private-value', '{"env":{"TOKEN":"private-value"', 'private-value'])(
+    'rejects invalid JSON without repeating it (%j)', (content) => {
+      const file = write(project, content);
+      expect(failure()).toBe(`Cannot use project config ${JSON.stringify(file)}: it is not valid JSON.`);
+    },
+  );
+
+  it.each([
+    'null', '[]', '"private-value"', '{}', '{"env":null}', '{"env":[]}', '{"env":"private-value"}',
+    '{"env":{},"private-value":1}', '{"__proto__":{"env":{}}}',
+  ])('rejects any shape other than one env object (%s)', (content) => {
+    const file = write(project, content);
+    expect(failure()).toBe(
+      `Cannot use project config ${JSON.stringify(file)}: it must be an object containing only an "env" object.`,
+    );
+  });
+
+  it.each([
+    ['PATH', reference],
+    ['BAD-private-value', reference],
+    ['', reference],
+    ['TOKEN', 'private-value'],
+    ['TOKEN', ''],
+    ['TOKEN', 1],
+    ['TOKEN', null],
+    ['TOKEN', 'lsec://private-value'],
+    ['TOKEN', 'lsec://work/token/private-value'],
+    ['TOKEN', 'lsec://work/private-value\0'],
+    ['TOKEN', 'lsec://work/private-value\x1b[31m'],
+    ['TOKEN', 'lsec://private-value\x07/token'],
+    ['TOKEN', 'lsec://work/private-value\x7f'],
+    ['TOKEN', 'lsec://work/private-value\x9b'],
+  ])('rejects the entry %j: %j anywhere in the file without repeating it', (key, value) => {
+    const file = write(project, { env: { VALID: reference, [key]: value, LAST: reference } });
+    expect(failure()).toBe(
+      `Cannot use project config ${JSON.stringify(file)}: every "env" entry must map a variable name other than PATH ` +
+        'to an lsec://namespace/key reference without control characters.',
+    );
+  });
+
+  it('escapes every control character of the path in errors', () => {
+    const directory = path.join(root, 'esc\x1b[31m\n\x7f\u009b');
+    fs.mkdirSync(directory);
+    write(directory, 'null');
+    enter(directory);
+    const message = failure();
+    expect(message).not.toMatch(/\p{Cc}/u);
+    expect(message).toContain('esc\\u001b[31m\\n\\u007f\\u009b/.lsec.json"');
+  });
+});

@@ -136,49 +136,65 @@ describe('search', () => {
   });
 });
 
-describe('current directory renamed after it is checked', () => {
-  function renameAfterCheck(replacement?: unknown, destination = path.join(project, 'packages/moved')) {
-    const stat = fs.statSync;
-    let checked = false;
-    vi.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, options?: fs.StatSyncOptions) => {
-      const result = stat(target, options);
-      if (target === '.' && !checked) {
-        checked = true;
-        fs.renameSync(nested, destination);
-        if (replacement) {
-          fs.mkdirSync(nested);
-          write(nested, replacement);
-        }
+describe('current directory moved during the search', () => {
+  const stopped = 'Cannot look for .lsec.json: the current directory is unavailable.';
+  let moved: string;
+
+  beforeEach(() => {
+    moved = path.join(project, 'moved');
+    enter(nested);
+  });
+
+  function moveAfter(method: 'openSync' | 'lstatSync', count: number, destination: string) {
+    const original = fs[method] as (...args: unknown[]) => unknown;
+    let calls = 0;
+    vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+      try {
+        return original(...args);
+      } finally {
+        if (++calls === count) fs.renameSync(nested, destination);
       }
-      return result;
-    }) as typeof fs.statSync);
+    }) as never);
   }
 
-  it.each([
-    ['missing', undefined],
-    ['another directory', { env: { TOKEN: 'lsec://replacement/token' } }],
-  ])('uses the file in the actual directory when the old path is %s', (_label, replacement) => {
-    write(project, { env: { TOKEN: 'lsec://parent/token' } });
+  it('stops even if it found a file', () => {
     write(nested, { env: { TOKEN: reference } });
-    enter(nested);
-    renameAfterCheck(replacement);
-    expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: reference }]);
+    moveAfter('openSync', 1, moved);
+    expect(failure()).toBe(stopped);
   });
 
-  it('continues with the actual parents', () => {
-    write(project, { env: { TOKEN: reference } });
-    enter(nested);
-    renameAfterCheck({ env: { TOKEN: 'lsec://replacement/token' } });
-    expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: reference }]);
+  it('stops instead of skipping the file of a new parent', () => {
+    write(root, { env: { TOKEN: reference } });
+    write(project, { env: { TOKEN: 'lsec://nearer/token' } });
+    moveAfter('lstatSync', 2, moved);
+    expect(failure()).toBe(stopped);
   });
 
-  it('stops when the directory moved too deep for every parent to be searched', () => {
+  it('stops when it moved too deep for every parent to be searched', () => {
     write(project, { env: { TOKEN: reference } });
-    enter(nested);
     const deep = path.join(project, ...nested.split(path.sep).fill('deep'));
     fs.mkdirSync(deep, { recursive: true });
-    renameAfterCheck(undefined, path.join(deep, 'app'));
-    expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
+    moveAfter('openSync', 1, path.join(deep, 'app'));
+    expect(failure()).toBe(stopped);
+  });
+
+  it('never uses a directory that takes its path only while the file is opened', () => {
+    write(nested, { env: { TOKEN: reference } });
+    const replacement = path.join(project, 'replacement');
+    fs.mkdirSync(replacement);
+    write(replacement, { env: { TOKEN: 'lsec://replacement/token' } });
+    const open = fs.openSync;
+    vi.spyOn(fs, 'openSync').mockImplementationOnce((...args) => {
+      fs.renameSync(nested, moved);
+      fs.renameSync(replacement, nested);
+      try {
+        return open(...args);
+      } finally {
+        fs.renameSync(nested, replacement);
+        fs.renameSync(moved, nested);
+      }
+    });
+    expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: reference }]);
   });
 });
 

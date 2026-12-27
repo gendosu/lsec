@@ -95,21 +95,25 @@ function parseConfig(file: string, content: Buffer): EnvFileEntry[] {
   }
 }
 
-export function loadProjectConfig(): ProjectConfig | undefined {
-  const start = currentDirectory();
+function findConfig(start: string): ProjectConfig | undefined {
   let directory = start;
-  // An absolute path would lead to another directory if this one were renamed during the search.
+  // An absolute path could lead to another directory if this one were renamed during the search.
   let relative = FILE_NAME;
   while (true) {
     const file = path.join(directory, FILE_NAME);
     const fd = openConfig(file, relative);
     if (fd !== undefined) return { path: file, entries: parseConfig(file, readConfig(file, fd)) };
     const parent = path.dirname(directory);
-    if (parent === directory) break;
+    if (parent === directory) return undefined;
     directory = parent;
     relative = `../${relative}`;
   }
-  // If the directory moved to a deeper level, some of its parents were not searched.
+}
+
+export function loadProjectConfig(): ProjectConfig | undefined {
+  const start = currentDirectory();
+  const config = findConfig(start);
+  // If the directory moved to another parent, the search may have skipped a nearer file.
   if (currentDirectory() !== start) throw unavailable();
-  return undefined;
+  return config;
 }

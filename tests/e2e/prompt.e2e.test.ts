@@ -20,7 +20,7 @@ async function prompt(args: string[], question: string, input: string | string[]
   if (question === hiddenQuestion) {
     expect(result.stdout.indexOf(enablePaste)).toBeGreaterThanOrEqual(0);
     expect(result.stdout.indexOf(enablePaste)).toBeLessThan(result.stdout.indexOf(question));
-    expect(result.stdout).toContain(disablePaste);
+    expect(result.stdout.indexOf(disablePaste)).toBeGreaterThan(result.stdout.lastIndexOf(question));
   } else {
     expect(result.stdout).not.toContain(enablePaste);
     expect(result.stdout).not.toContain(disablePaste);

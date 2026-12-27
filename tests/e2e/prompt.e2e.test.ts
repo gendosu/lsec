@@ -1,14 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { execFile } from 'node:child_process';
 import { copyFileSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { cleanupTmpConfigDir, createTmpConfigDir, runCli } from './helpers.js';
+import { cleanupTmpConfigDir, createTmpConfigDir, runCli, runCliInPty } from './helpers.js';
 
-const execute = promisify(execFile);
-const harness = fileURLToPath(new URL('./prompt-pty.py', import.meta.url));
-const cli = fileURLToPath(new URL('../../dist/cli.js', import.meta.url));
 const hiddenQuestion = 'Enter secret value (input is hidden): ';
 const secret = 'pty-sensitive-dummy';
 let configDir: string;
@@ -17,16 +11,7 @@ beforeEach(() => { configDir = createTmpConfigDir(); });
 afterEach(() => { cleanupTmpConfigDir(configDir); });
 
 async function prompt(args: string[], question: string, input: string) {
-  const command = process.env.LSEC_E2E_CLI
-    ? [process.env.LSEC_E2E_CLI, ...args]
-    : [process.execPath, cli, ...args];
-  const { stdout } = await execute('python3', [harness, JSON.stringify({ command, prompt: question, input })], {
-    env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir },
-    timeout: 15000,
-  });
-  const result = JSON.parse(stdout) as {
-    stdout: string; stderr: string; exitCode: number; terminalRestored: boolean;
-  };
+  const result = await runCliInPty(args, configDir, question, input);
   expect(result.terminalRestored).toBe(true);
   return result;
 }

@@ -12,16 +12,21 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
-const CLI_PATH = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../dist/cli.js');
+// The repository, the temporary directory, or their parents may contain a developer's own .lsec.json.
+const WORKING_DIRECTORY = '/';
+const PTY_HARNESS = fileURLToPath(new URL('./prompt-pty.py', import.meta.url));
+const CLI_PATH = fileURLToPath(new URL('../../dist/cli.js', import.meta.url));
 
 /**
  * When set, e2e tests spawn this executable directly (no node interpreter)
  * instead of `node dist/cli.js` — used to run the same suite against the
  * bun-compiled single binary (e.g. `LSEC_E2E_CLI=$PWD/bin/lsec pnpm test:e2e`).
  */
-const CLI_OVERRIDE = process.env.LSEC_E2E_CLI;
+const CLI_OVERRIDE = process.env.LSEC_E2E_CLI && path.resolve(process.env.LSEC_E2E_CLI);
 
 export interface RunResult {
   stdout: string;
@@ -44,11 +49,11 @@ export function startCli(
   args: string[],
   configDir: string,
   extraEnv?: Record<string, string>,
-  options: { detached?: boolean } = {}
+  options: { detached?: boolean; cwd?: string } = {}
 ): ChildProcessWithoutNullStreams {
-  const execPath = CLI_OVERRIDE ?? process.execPath;
+  const execPath = CLI_OVERRIDE || process.execPath;
   const execArgs = CLI_OVERRIDE ? args : [CLI_PATH, ...args];
-  if (!fs.existsSync(CLI_OVERRIDE ?? CLI_PATH)) {
+  if (!fs.existsSync(CLI_OVERRIDE || CLI_PATH)) {
     throw new Error(
       CLI_OVERRIDE
         ? `LSEC_E2E_CLI=${CLI_OVERRIDE} does not exist. Run "pnpm build:bun" (or fix the path) first.`
@@ -56,6 +61,7 @@ export function startCli(
     );
   }
   const child = spawn(execPath, execArgs, {
+    cwd: WORKING_DIRECTORY,
     ...options,
     env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir, ...extraEnv },
   });
@@ -81,10 +87,11 @@ export function runCli(
   args: string[],
   configDir: string,
   input?: string,
-  extraEnv?: Record<string, string>
+  extraEnv?: Record<string, string>,
+  cwd?: string
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = startCli(args, configDir, extraEnv);
+    const child = startCli(args, configDir, extraEnv, cwd === undefined ? {} : { cwd });
 
     let stdout = '';
     let stderr = '';
@@ -103,4 +110,21 @@ export function runCli(
     }
     child.stdin.end();
   });
+}
+
+/** Runs the CLI in a terminal and sends `input` once `prompt` appears in its output. */
+export async function runCliInPty(
+  args: string[],
+  configDir: string,
+  prompt: string,
+  input = '',
+  cwd = WORKING_DIRECTORY
+): Promise<RunResult & { terminalRestored: boolean }> {
+  const command = CLI_OVERRIDE ? [CLI_OVERRIDE, ...args] : [process.execPath, CLI_PATH, ...args];
+  const { stdout } = await promisify(execFile)('python3', [PTY_HARNESS, JSON.stringify({ command, prompt, input })], {
+    cwd,
+    env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir },
+    timeout: 15000,
+  });
+  return JSON.parse(stdout);
 }

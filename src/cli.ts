@@ -11,8 +11,9 @@ import { findCommand } from './shim-path.js';
 import { quoteShell, ShimStore } from './shim-store.js';
 import { Command } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
-import { formatSecretRef, parseEnvFile, resolveEnv, validateRunEnv, SecretStore, type EnvFileEntry } from './index.js';
+import { formatSecretRef, parseEnvFile, parseSecretRef, resolveEnv, validateRunEnv, SecretStore, type EnvFileEntry } from './index.js';
 import { PromptError, promptConfirm, promptHiddenPassword } from './prompt.js';
+import { escapePath, loadProjectConfig, type ProjectConfig } from './project-config.js';
 import { runChildProcess } from './run-child-process.js';
 
 /**
@@ -145,7 +146,7 @@ program
 
 program
   .command('list')
-  .description('List registered secret key names')
+  .description('List registered secret key names; in a terminal, also show the references in the .lsec.json in use')
   .option('--ns <namespace>', 'Namespace to list (default: global)')
   .option('--all', 'List keys across every namespace, including global')
   .option('--refs', 'Print each key as a copy-pastable lsec://<namespace>/<key> reference (the format `lsec run` resolves)')
@@ -177,10 +178,20 @@ program
           }
         }
       }
-    } else if (opts.all) {
+      return;
+    }
+
+    const project = process.stdout.isTTY ? projectForList(opts.ns) : undefined;
+    if (project) {
+      console.log(`project (${escapePath(project.path)}):`);
+      for (const { key, value } of project.entries) {
+        console.log(`  ${key} -> ${value}`);
+      }
+    }
+    if (opts.all || project) {
       for (const [namespace, keys] of sections) {
         if (keys.length === 0) continue;
-        console.log(`${namespace ?? 'global'}:`);
+        console.log(`${namespace || 'global'}:`);
         for (const key of keys) {
           console.log(`  ${key}`);
         }
@@ -193,6 +204,18 @@ program
       }
     }
   });
+
+function projectForList(namespace?: string): ProjectConfig | undefined {
+  try {
+    const project = loadProjectConfig();
+    if (!project) return undefined;
+    const entries = project.entries.filter(({ value }) => !namespace || parseSecretRef(value).namespace === namespace);
+    return entries.length > 0 ? { ...project, entries } : undefined;
+  } catch (err) {
+    process.stderr.write(`Warning: ${err instanceof Error ? err.message : String(err)}\n`);
+    return undefined;
+  }
+}
 
 program
   .command('delete')
@@ -264,8 +287,8 @@ program
 program
   .command('run')
   .description(
-    'Run <command> [args...] with lsec://<namespace>/<key> references in the environment (and --dotenv, if given) ' +
-      'resolved into real secret values, only for the duration of the child process (like 1Password\'s `op run`). ' +
+    'Run <command> [args...] with lsec://<namespace>/<key> references in the environment, the nearest .lsec.json in the current or a parent directory, and --dotenv ' +
+      'resolved into real secret values, only for the duration of the child process (like 1Password\'s `op run`). For the same variable, --dotenv overrides .lsec.json, which overrides the environment. ' +
       'Use "--" before <command> so its own flags are passed through instead of being parsed by this command ' +
       '(NOTE: --env-file is deliberately not used as the flag name here — it collides with Node.js\'s own ' +
       '`--env-file` runtime flag, which Node intercepts before this CLI even runs, regardless of where in argv it appears).'
@@ -285,7 +308,7 @@ program
   // instead of silently printing lsec's own version.
   .passThroughOptions()
   .action(async (command: string, args: string[], opts: { dotenv?: string }) => {
-    let envFileEntries: EnvFileEntry[] | undefined;
+    let envFileEntries: EnvFileEntry[] = loadProjectConfig()?.entries ?? [];
     if (opts.dotenv) {
       let content: string;
       try {
@@ -294,13 +317,13 @@ program
         const msg = err instanceof Error ? err.message : String(err);
         throw new Error(`Could not read --dotenv file "${opts.dotenv}": ${msg}`);
       }
-      envFileEntries = parseEnvFile(content);
+      envFileEntries = envFileEntries.concat(parseEnvFile(content));
     }
 
     await run(command, args, envFileEntries);
   });
 
-async function run(command: string, args: string[], envFileEntries?: EnvFileEntry[]) {
+async function run(command: string, args: string[], envFileEntries: EnvFileEntry[]) {
   const store = createStore();
   const env = await storeOperation(() => resolveEnv({
     processEnv: process.env,
@@ -367,7 +390,9 @@ shim.command('exec <name> [args...]')
     if (!Object.hasOwn(definitions, name)) throw new Error('Shim is not registered.');
     const file = lookup(name);
     if (!file) return;
-    await run(file, args, Object.entries(definitions[name]).map(([key, value]) => ({ key, value })));
+    const defaults = Object.entries(definitions[name]).map(([key, value]) => ({ key, value }));
+    const overrides = loadProjectConfig()?.entries.filter(({ key }) => Object.hasOwn(definitions[name], key)) ?? [];
+    await run(file, args, [...defaults, ...overrides]);
   });
 
 program

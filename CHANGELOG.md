@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Put a `.lsec.json` in a project to choose the secrets that `lsec run` and `lsec shim` use there. The nearest file in the current directory or its parents applies automatically. For `run` it overrides the parent environment, and for shims it replaces the references of registered variables. **The file is used without confirmation, so check it before running commands in an untrusted repository.** See the README for the format, precedence, and risks.
+- In a terminal, `lsec list` shows the path and references of the `.lsec.json` in use. Piped and `--refs` output is unchanged.
+
+### Changed
+
+- `lsec run` and shims now exit with 1 if they cannot check for a `.lsec.json`, for example when the current directory has been removed.
+
 ## [0.8.2] - 2026-12-24
 
 ### Security

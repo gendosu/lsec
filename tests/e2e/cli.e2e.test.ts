@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { runStoreWorker } from './store-process.js';
@@ -441,6 +442,113 @@ describe('run (op run 相当のシークレット注入コマンド)', () => {
     );
     expect(result.exitCode).toBe(0);
     expect(result.stdout.trim()).toBe('from-env-file');
+  });
+
+  describe('.lsec.json', () => {
+    const print = ['--', process.execPath, '-e', 'console.log(process.env.TOKEN)'];
+    let root: string;
+
+    beforeEach(async () => {
+      root = createTmpConfigDir();
+      for (const project of ['first', 'second']) {
+        fs.mkdirSync(join(root, project, 'packages/app'), { recursive: true });
+        writeProject(project, { env: { TOKEN: `lsec://${project}/token` } });
+        await runCli(['set', 'token', '--ns', project, '--stdin'], configDir, `${project}-dummy`);
+      }
+    });
+
+    afterEach(() => cleanupTmpConfigDir(root));
+
+    function writeProject(directory: string, content: unknown) {
+      writeFileSync(join(root, directory, '.lsec.json'), typeof content === 'string' ? content : JSON.stringify(content));
+    }
+
+    function runIn(directory: string, args: string[], extraEnv?: Record<string, string>) {
+      return runCli(['run', ...args], configDir, undefined, extraEnv, join(root, directory));
+    }
+
+    it('プロジェクトごとの値を、サブディレクトリからも親の環境変数より優先して渡す', async () => {
+      for (const project of ['first', 'second']) {
+        for (const directory of [project, `${project}/packages/app`]) {
+          expect(await runIn(directory, print, { TOKEN: 'lsec://global/missing' }))
+            .toEqual({ exitCode: 0, stdout: `${project}-dummy\n`, stderr: '' });
+        }
+      }
+    });
+
+    it('入れ子では近いファイルだけを使い、空の env なら親の環境変数のまま渡す', async () => {
+      writeProject('first/packages', { env: { OTHER: 'lsec://second/token' } });
+      const script = ['--', process.execPath, '-e', 'console.log(process.env.TOKEN + "|" + process.env.OTHER)'];
+      const parent = { TOKEN: 'parent-token', OTHER: 'parent-other' };
+      expect((await runIn('first/packages/app', script, parent)).stdout).toBe('parent-token|second-dummy\n');
+      writeProject('first/packages', { env: {} });
+      expect((await runIn('first/packages/app', script, parent)).stdout).toBe('parent-token|parent-other\n');
+    });
+
+    it('--dotenv にある変数だけを上書きし、上書きされた参照は未登録でもよい', async () => {
+      writeProject('first', { env: { TOKEN: 'lsec://first/missing', OTHER: 'lsec://second/token' } });
+      writeFileSync(join(root, '.env'), 'TOKEN=from-dotenv\n');
+      const script = ['--', process.execPath, '-e', 'console.log(process.env.TOKEN + "|" + process.env.OTHER)'];
+      expect(await runIn('first', ['--dotenv', '../.env', ...script]))
+        .toEqual({ exitCode: 0, stdout: 'from-dotenv|second-dummy\n', stderr: '' });
+    });
+
+    it('__proto__ という変数名の参照も解決する', async () => {
+      writeProject('first', '{"env":{"__proto__":"lsec://first/missing"}}');
+      const result = await runIn('first', print);
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('"__proto__": Secret "missing" was not found in namespace "first"');
+    });
+
+    // Bun's asynchronous child_process.spawn drops a variable named __proto__.
+    it.skipIf(process.env.LSEC_E2E_CLI)('__proto__ という変数名も子へ渡す', async () => {
+      writeProject('first', '{"env":{"__proto__":"lsec://first/token"}}');
+      const script = 'console.log(Object.getOwnPropertyDescriptor(process.env, "__proto__")?.value)';
+      expect((await runIn('first', ['--', process.execPath, '-e', script])).stdout).toBe('first-dummy\n');
+    });
+
+    it('未登録の参照は変数名とキー名を示し、子を起動しない', async () => {
+      writeProject('first', { env: { TOKEN: 'lsec://first/missing' } });
+      const result = await runIn('first', print, { TOKEN: 'parent-token' });
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('"TOKEN": Secret "missing" was not found in namespace "first"');
+    });
+
+    it.each([
+      ['平文', { env: { TOKEN: 'private-value' } }],
+      ['PATH', { env: { PATH: 'lsec://first/token' } }],
+      ['不正な変数名', { env: { 'private-value': 'lsec://first/token' } }],
+      ['不正な参照', { env: { TOKEN: 'lsec://private-value' } }],
+      ['制御文字', { env: { TOKEN: 'lsec://first/private-value\x1b[31m' } }],
+      ['不正な JSON', '{"env":{"TOKEN":"private-value"'],
+    ])('%s があれば、--dotenv で上書きされていても値を出さずに停止する', async (_label, content) => {
+      writeProject('first', content);
+      writeFileSync(join(root, '.env'), 'TOKEN=from-dotenv\n');
+      const result = await runIn('first/packages/app', ['--dotenv', '../../../.env', ...print]);
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('first/.lsec.json');
+      expect(result.stderr).not.toContain('private-value');
+      expect(result.stderr).not.toContain('\x1b');
+    });
+
+    it.each([
+      ['リンク切れ', (file: string) => fs.symlinkSync('missing.json', file)],
+      ['ディレクトリ', (file: string) => fs.mkdirSync(file)],
+      ['FIFO', (file: string) => expect(spawnSync('mkfifo', [file]).status).toBe(0)],
+    ])('%s なら、親の設定も既定の値も使わずに停止する', async (_label, create) => {
+      create(join(root, 'first/packages/app/.lsec.json'));
+      const result = await runIn('first/packages/app', print, { TOKEN: 'parent-token' });
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('packages/app/.lsec.json');
+    });
+
+    it.skipIf(process.getuid?.() === 0)('読む権限がなければ、親の設定を使わずに停止する', async () => {
+      const file = join(root, 'first/packages/app/.lsec.json');
+      writeFileSync(file, '{"env":{}}', { mode: 0 });
+      const result = await runIn('first/packages/app', print, { TOKEN: 'parent-token' });
+      expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(result.stderr).toContain('packages/app/.lsec.json');
+    });
   });
 
   describe.each(['parent environment', 'dotenv duplicates'] as const)('%s の上書き', (source) => {

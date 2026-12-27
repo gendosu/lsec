@@ -46,6 +46,7 @@ def run(spec):
         chunks = iter(chunks)
         payload = b""
         send_at = None
+        input_started = False
         parent_input_bytes = 0
         terminal_restored = None
         deadline = time.monotonic() + 10
@@ -55,13 +56,14 @@ def run(spec):
                 raise TimeoutError("Prompt or CLI completion timed out")
             now = time.monotonic()
             if send_at is None and spec["prompt"].encode() in stdout:
-                if stdout_reader is not None:
+                send_at = now
+            if send_at is not None and now >= send_at and not payload:
+                if stdout_reader is not None and (break_stdout == "after-prompt" or input_started):
                     readers.pop(stdout_reader, None)
                     os.close(stdout_reader)
                     stdout_reader = None
-                send_at = now
-            if send_at is not None and now >= send_at and not payload:
                 chunk = next(chunks, None)
+                input_started = True
                 if chunk is not None:
                     payload = chunk.encode()
                 else:

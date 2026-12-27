@@ -77,7 +77,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       }
     }
     function forwardOutput(chunk: Buffer): void {
-      if (!settled) writeOutput(chunk);
+      if (!settled && !outputFailed) writeOutput(chunk);
     }
     display.on('data', forwardOutput);
     const onResize = () => display.emit('resize');
@@ -137,7 +137,8 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     }
     function failOutput(): void {
       outputFailed = true;
-      onError();
+      if (hidden && !finalizing && drainPending()) detachKeypress();
+      else onError();
     }
     function disablePaste(): void {
       if (!pasteEnabled) return;
@@ -148,7 +149,9 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     function completeHidden(): void {
       if (settled || finalizing) return;
       finalizing = true;
-      if (pasteInterrupt) {
+      if (outputFailed) {
+        finish(new PromptError('IO'));
+      } else if (pasteInterrupt) {
         finish(new PromptError(pasteInterrupt));
       } else if (multiline || (sawNewline && markerPrefix)) {
         finish(new PromptError('MULTILINE'));
@@ -160,6 +163,9 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         if (!settled) writeOutput('\n', () => finish(undefined, answer));
       }
     }
+    function drainPending(): boolean {
+      return inPaste || sawNewline || pasteInterrupt !== undefined;
+    }
     function detachKeypress(): void {
       for (const { event, added } of tracked) {
         if (event === 'keypress') {
@@ -169,7 +175,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     }
     function onInputIdle(): void {
       // Readline does not submit on Escape followed by Enter, so keep waiting.
-      if (hiddenAnswer === undefined && !inPaste && !multiline && !markerPrefix && !pasteInterrupt) {
+      if (hiddenAnswer === undefined && !inPaste && !multiline && !markerPrefix && !pasteInterrupt && !outputFailed) {
         sawNewline = false;
         afterCR = false;
       } else {
@@ -208,7 +214,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         afterCR = token === '\r';
       }
       clearTimeout(idleTimer);
-      if (inPaste || sawNewline || pasteInterrupt) {
+      if (drainPending()) {
         idleTimer = setTimeout(onInputIdle, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);
       }
     }

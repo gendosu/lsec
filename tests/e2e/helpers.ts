@@ -124,7 +124,7 @@ export async function runCliInPty(
   prompt: string,
   input: string | string[] = '',
   cwd = WORKING_DIRECTORY,
-  breakStdout?: 'before-start' | 'after-prompt'
+  breakStdout?: 'before-start' | 'after-prompt' | 'after-first-input'
 ): Promise<RunResult & { terminalRestored: boolean; parentInputBytes: number }> {
   const command = [...cliCommand(), ...args];
   const spec = { command, prompt, input, breakStdout };

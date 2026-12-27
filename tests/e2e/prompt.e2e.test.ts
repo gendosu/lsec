@@ -138,6 +138,17 @@ describe('interactive set (PTY)', () => {
     },
   );
 
+  it.skipIf(process.env.LSEC_E2E_CLI)('drains a paste when the stdout pipe breaks partway through it', async () => {
+    // Moving the cursor makes readline write to the broken pipe.
+    const chunks = [pasteStart, secret + '\x1b[D', 'more', '\nsecond-line\n', pasteEnd];
+    const result = await runCliInPty(['set', 'token'], configDir, hiddenQuestion, chunks, undefined, 'after-first-input');
+    expect(result.parentInputBytes).toBe(0);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toBe('Error: Interactive prompt failed.\n');
+    expect(result.terminalRestored).toBe(true);
+    expect(snapshot()).toEqual([]);
+  });
+
   it.each(interruptions)('%s preserves the existing value and files', async (_label, input, code) => {
     await seed();
     const before = snapshot();

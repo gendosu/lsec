@@ -153,6 +153,24 @@ describe('promptHiddenPassword', () => {
     await check;
   });
 
+  it.each([
+    ['drains the paste', '0~token\nother\x1b[201~'],
+    ['gives up without more input', ''],
+  ])('%s when output fails inside a split paste-start marker', async (_label, rest) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let settled = false;
+    const result = promptHiddenPassword('Question? ', input, output).finally(() => { settled = true; });
+    const check = expect(result).rejects.toMatchObject({ reason: 'IO' });
+    input.write('\x1b[20');
+    await new Promise((resolve) => setImmediate(resolve));
+    output.emit('error', new Error('sensitive-dummy'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(settled).toBe(false);
+    if (rest) input.write(rest);
+    await check;
+  });
+
   it('keeps a slowly split paste-end marker out of the answer', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

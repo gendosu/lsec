@@ -137,8 +137,12 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     }
     function failOutput(): void {
       outputFailed = true;
-      if (hidden && !finalizing && drainPending()) detachKeypress();
-      else onError();
+      if (hidden && !settled && !finalizing && (drainPending() || markerPrefix)) {
+        detachKeypress();
+        restartIdleTimer();
+      } else {
+        onError();
+      }
     }
     function disablePaste(): void {
       if (!pasteEnabled) return;
@@ -172,6 +176,10 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
           for (const listener of added) input.removeListener(event, listener as (...args: unknown[]) => void);
         }
       }
+    }
+    function restartIdleTimer(): void {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(onInputIdle, inPaste || markerPrefix ? PASTE_IDLE_MS : INPUT_IDLE_MS);
     }
     function onInputIdle(): void {
       // Readline does not submit on Escape followed by Enter, so keep waiting.
@@ -212,9 +220,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       // Readline could close or suspend on a later control key, leaving the rest to the shell.
       if (multiline || pasteInterrupt) detachKeypress();
       clearTimeout(idleTimer);
-      if (drainPending() || outputFailed) {
-        idleTimer = setTimeout(onInputIdle, inPaste || markerPrefix ? PASTE_IDLE_MS : INPUT_IDLE_MS);
-      }
+      if (drainPending() || outputFailed) restartIdleTimer();
     }
     function releaseOutputErrorListener(): void {
       // Cancellation can finish before an earlier write fails. Keep the error

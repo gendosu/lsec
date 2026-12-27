@@ -131,7 +131,7 @@ write_block() {
   printf '  case ":${PATH-}:" in\n    *:%s:*) ;;\n    *) export PATH=%s${PATH:+:"$PATH"} ;;\n  esac\n' "$quoted" "$quoted"
   if [ "$manual" = no ]; then
     # Evaluate only the installed binary's output, with an empty PATH to isolate the shim directory.
-    printf '  if _lsec_shims=$(\n    init=$(%s/lsec shim init 2>/dev/null) || exit 1\n' "$quoted"
+    printf '  if _lsec_shims=$(\n    unset BUN_BE_BUN BUN_OPTIONS\n    init=$(%s/lsec shim init 2>/dev/null) || exit 1\n' "$quoted"
     cat <<'BLOCK'
     PATH=''
     eval "$init" && printf '%s' "$PATH"

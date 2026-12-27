@@ -1,8 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanupTmpConfigDir, createTmpConfigDir, runCli } from './helpers.js';
+import { cleanupTmpConfigDir, cliCommand, createTmpConfigDir, runCli } from './helpers.js';
 
 const name = 'shim-demo';
 const reference = 'lsec://global/token';
@@ -159,6 +161,44 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
       const result = startAndWait(name, [], undefined, { ...env, BUN_OPTIONS: '--preload ./shim.js' });
       expect(existsSync(executed())).toBe(false);
       expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+    });
+
+    describe.each(['bash', 'zsh'])('install.sh が %s に書いた初期化ブロック', (shell) => {
+      const shellPath = `/bin/${shell}`;
+      const print = 'printf "%s|%s|%s" "${BUN_BE_BUN-unset}" "${BUN_OPTIONS-unset}" "$PATH"';
+      let installDir: string;
+
+      beforeEach(({ skip }) => {
+        skip(!existsSync(shellPath), `${shellPath} がない`);
+        installDir = join(root, 'installed');
+        const release = join(root, 'release');
+        const tools = join(root, 'tools');
+        mkdirSync(release);
+        mkdirSync(tools);
+        const binary = `#!/bin/sh\nexec ${cliCommand().map(shellQuote).join(' ')} "$@"\n`;
+        writeFileSync(join(release, 'lsec'), binary);
+        const checksum = createHash('sha256').update(binary).digest('hex');
+        writeFileSync(join(release, 'SHA256SUMS'), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64']
+          .map((platform) => `${checksum}  lsec-${platform}\n`).join(''));
+        writeFileSync(join(tools, 'curl'), `#!/bin/sh
+case "$4" in
+  */SHA256SUMS) cp ${shellQuote(join(release, 'SHA256SUMS'))} "$3" ;;
+  *) cp ${shellQuote(join(release, 'lsec'))} "$3" ;;
+esac
+`, { mode: 0o755 });
+        const result = startAndWait('/bin/sh', [fileURLToPath(new URL('../../install.sh', import.meta.url))], undefined, {
+          ...env, PATH: `${tools}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: shellPath, LSEC_INSTALL_DIR: installDir,
+        });
+        expect(result.stdout).toContain(`Updated: ${join(env.HOME, `.${shell}rc`)}`);
+      });
+
+      it.each(plants)('親環境に Bun の変数があっても %s を実行せず、シェル自体の変数は変えない', (_label, plant) => {
+        plant();
+        const result = startAndWait(shellPath, ['-i', '-c', print], undefined, { ...env, PATH: '/usr/bin:/bin', BUN_BE_BUN: '1' });
+        expect(existsSync(executed())).toBe(false);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toBe(`1|unset|${shimDir}:${installDir}:/usr/bin:/bin`);
+      });
     });
   });
 

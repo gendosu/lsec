@@ -44,6 +44,11 @@ export function cleanupTmpConfigDir(dir: string): void {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+/** The command line that starts the CLI under test, without arguments. */
+export function cliCommand(): string[] {
+  return CLI_OVERRIDE ? [CLI_OVERRIDE] : [process.execPath, CLI_PATH];
+}
+
 /** Starts the same isolated CLI as runCli, exposing its lifetime for signal tests. */
 export function startCli(
   args: string[],
@@ -120,7 +125,7 @@ export async function runCliInPty(
   input = '',
   cwd = WORKING_DIRECTORY
 ): Promise<RunResult & { terminalRestored: boolean }> {
-  const command = CLI_OVERRIDE ? [CLI_OVERRIDE, ...args] : [process.execPath, CLI_PATH, ...args];
+  const command = [...cliCommand(), ...args];
   const { stdout } = await promisify(execFile)('python3', [PTY_HARNESS, JSON.stringify({ command, prompt, input })], {
     cwd,
     env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir },

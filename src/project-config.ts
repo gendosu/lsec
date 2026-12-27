@@ -23,6 +23,10 @@ function invalid(file: string, reason: string): Error {
   return new Error(`Cannot use project config "${escapePath(file)}": ${reason}.`);
 }
 
+function unavailable(): Error {
+  return new Error(`Cannot look for ${FILE_NAME}: the current directory is unavailable.`);
+}
+
 function currentDirectory(): string {
   try {
     const directory = process.cwd();
@@ -33,7 +37,7 @@ function currentDirectory(): string {
     if (reported.dev !== actual.dev || reported.ino !== actual.ino) throw new Error();
     return directory;
   } catch {
-    throw new Error(`Cannot look for ${FILE_NAME}: the current directory is unavailable.`);
+    throw unavailable();
   }
 }
 
@@ -92,7 +96,8 @@ function parseConfig(file: string, content: Buffer): EnvFileEntry[] {
 }
 
 export function loadProjectConfig(): ProjectConfig | undefined {
-  let directory = currentDirectory();
+  const start = currentDirectory();
+  let directory = start;
   // An absolute path would lead to another directory if this one were renamed during the search.
   let relative = FILE_NAME;
   while (true) {
@@ -100,8 +105,11 @@ export function loadProjectConfig(): ProjectConfig | undefined {
     const fd = openConfig(file, relative);
     if (fd !== undefined) return { path: file, entries: parseConfig(file, readConfig(file, fd)) };
     const parent = path.dirname(directory);
-    if (parent === directory) return undefined;
+    if (parent === directory) break;
     directory = parent;
     relative = `../${relative}`;
   }
+  // If the directory moved to a deeper level, some of its parents were not searched.
+  if (currentDirectory() !== start) throw unavailable();
+  return undefined;
 }

@@ -139,12 +139,14 @@ describe('search', () => {
 });
 
 describe('current directory renamed after it is checked', () => {
-  function renameAfterCheck(replacement?: unknown) {
+  function renameAfterCheck(replacement?: unknown, destination = path.join(project, 'packages/moved')) {
     const stat = fs.statSync;
+    let checked = false;
     vi.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, options?: fs.StatSyncOptions) => {
       const result = stat(target, options);
-      if (target === '.') {
-        fs.renameSync(nested, path.join(project, 'packages/moved'));
+      if (target === '.' && !checked) {
+        checked = true;
+        fs.renameSync(nested, destination);
         if (replacement) {
           fs.mkdirSync(nested);
           write(nested, replacement);
@@ -170,6 +172,15 @@ describe('current directory renamed after it is checked', () => {
     enter(nested);
     renameAfterCheck({ env: { TOKEN: 'lsec://replacement/token' } });
     expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: reference }]);
+  });
+
+  it('stops when the directory moved too deep for every parent to be searched', () => {
+    write(project, { env: { TOKEN: reference } });
+    enter(nested);
+    const deep = path.join(project, ...nested.split(path.sep).fill('deep'));
+    fs.mkdirSync(deep, { recursive: true });
+    renameAfterCheck(undefined, path.join(deep, 'app'));
+    expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
   });
 });
 

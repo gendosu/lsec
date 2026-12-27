@@ -182,6 +182,16 @@ describe('promptHiddenPassword', () => {
     await check;
   });
 
+  it('does not submit a single-line paste until Enter', async () => {
+    const input = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, new PassThrough());
+    const check = expect(result).resolves.toBe('token-more');
+    input.write('\x1b[200~token\x1b[201~');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    input.write('-more\r');
+    await check;
+  });
+
   it('keeps a slowly split paste-end marker out of the answer', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

@@ -16,6 +16,8 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+// The repository, the temporary directory, or their parents may contain a developer's own .lsec.json.
+const WORKING_DIRECTORY = '/';
 const PTY_HARNESS = fileURLToPath(new URL('./prompt-pty.py', import.meta.url));
 const CLI_PATH = fileURLToPath(new URL('../../dist/cli.js', import.meta.url));
 
@@ -59,8 +61,7 @@ export function startCli(
     );
   }
   const child = spawn(execPath, execArgs, {
-    // The repository or its parents may contain a developer's own .lsec.json.
-    cwd: os.tmpdir(),
+    cwd: WORKING_DIRECTORY,
     ...options,
     env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir, ...extraEnv },
   });
@@ -117,7 +118,7 @@ export async function runCliInPty(
   configDir: string,
   prompt: string,
   input = '',
-  cwd = os.tmpdir()
+  cwd = WORKING_DIRECTORY
 ): Promise<RunResult & { terminalRestored: boolean }> {
   const command = CLI_OVERRIDE ? [CLI_OVERRIDE, ...args] : [process.execPath, CLI_PATH, ...args];
   const { stdout } = await promisify(execFile)('python3', [PTY_HARNESS, JSON.stringify({ command, prompt, input })], {

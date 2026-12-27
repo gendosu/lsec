@@ -76,7 +76,8 @@ describe('list の .lsec.json 表示 (e2e)', () => {
     ['不正なファイルと --refs', 'private-value', ['--refs'], 'lsec://global/global_key\n'],
   ])('%s なら端末でも従来の表示にする', async (_label, content, args, stdout) => {
     if (content !== undefined) writeProject(content);
-    expect(await listInTerminal(args)).toEqual({ exitCode: 0, stdout, stderr: '' });
+    const cwd = content === undefined ? '/' : undefined;
+    expect(await listInTerminal(args, '_key', cwd)).toEqual({ exitCode: 0, stdout, stderr: '' });
   });
 
   it.each([

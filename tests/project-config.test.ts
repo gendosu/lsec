@@ -47,6 +47,7 @@ function failure(): string {
 
 describe('search', () => {
   it('returns undefined when no directory up to the root has the file', () => {
+    enter('/usr/bin');
     expect(loadProjectConfig()).toBeUndefined();
   });
 

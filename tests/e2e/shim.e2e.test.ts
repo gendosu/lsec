@@ -34,6 +34,8 @@ beforeEach(() => {
   };
   mkdirSync(home);
   mkdirSync(binDir);
+  // Keep a developer's own .lsec.json above the temporary directory out of the tests.
+  writeFileSync(join(root, '.lsec.json'), '{"env":{}}');
 });
 
 afterEach(() => cleanupTmpConfigDir(root));
@@ -374,7 +376,7 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
     expect((await add()).exitCode).toBe(0);
 
-    const child = spawn(name, { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(name, { cwd: '/', env, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let stdout = '';
     const timeout = setTimeout(() => {
       if (child.pid) {

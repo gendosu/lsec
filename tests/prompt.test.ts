@@ -140,6 +140,17 @@ describe('promptHiddenPassword', () => {
     }
   });
 
+  it('keeps waiting after Escape followed by Enter, which readline does not submit', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, output);
+    const check = expect(result).resolves.toBe('token');
+    input.write('tok\x1b\r');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    input.write('en\r');
+    await check;
+  });
+
   it('rejects raw input after Enter even if readline would treat it as an escape sequence', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

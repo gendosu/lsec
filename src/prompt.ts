@@ -167,6 +167,15 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         }
       }
     }
+    function onInputIdle(): void {
+      // Readline does not submit on Escape followed by Enter, so keep waiting.
+      if (hiddenAnswer === undefined && !inPaste && !multiline && !markerPrefix && !pasteInterrupt) {
+        sawNewline = false;
+        afterCR = false;
+      } else {
+        completeHidden();
+      }
+    }
     function onHiddenData(chunk: Buffer | string): void {
       if (settled || finalizing) return;
       const bytes = markerPrefix + chunk.toString();
@@ -200,7 +209,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       }
       clearTimeout(idleTimer);
       if (inPaste || sawNewline || pasteInterrupt) {
-        idleTimer = setTimeout(completeHidden, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);
+        idleTimer = setTimeout(onInputIdle, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);
       }
     }
     function releaseOutputErrorListener(): void {

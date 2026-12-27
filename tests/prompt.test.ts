@@ -441,7 +441,7 @@ describe.each([
     });
     const result = within(prompt('Question? ', input, output));
     input.write('yes\n');
-    await finalWrite;
+    await Promise.race([finalWrite, result]);
     expect(failFinalWrite!).toBeTypeOf('function');
     input.emit('error', new Error('sensitive-input-dummy'));
     await expect(result).rejects.toMatchObject({ exitCode: 1, message: 'Interactive prompt failed.' });

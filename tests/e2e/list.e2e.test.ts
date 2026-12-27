@@ -26,6 +26,7 @@ function writeProject(content: unknown) {
   writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
 }
 
+const allKeys = 'global:\n  global_key\nwork:\n  work_key\nglobal:\n  literal_key\n';
 const mixed = { env: { WORK: 'lsec://work/missing', SHARED: 'lsec://global/global_key' } };
 
 async function listInTerminal(args: string[] = [], expected = '_key', cwd = join(project, 'sub')) {
@@ -44,12 +45,11 @@ describe('list の .lsec.json 表示 (e2e)', () => {
   });
 
   it('--all でも全項目を表示し、名前空間の節は従来どおり出す', async () => {
-    const before = await listInTerminal(['--all']);
     writeProject(mixed);
-    const after = await listInTerminal(['--all']);
-    expect(after).toEqual({
-      ...before,
-      stdout: `project (${file}):\n  WORK -> lsec://work/missing\n  SHARED -> lsec://global/global_key\n${before.stdout}`,
+    expect(await listInTerminal(['--all'])).toEqual({
+      exitCode: 0,
+      stderr: '',
+      stdout: `project (${file}):\n  WORK -> lsec://work/missing\n  SHARED -> lsec://global/global_key\n${allKeys}`,
     });
   });
 
@@ -67,6 +67,7 @@ describe('list の .lsec.json 表示 (e2e)', () => {
 
   it.each([
     ['ファイルなし', undefined, [], 'global_key\n'],
+    ['ファイルなしと --all', undefined, ['--all'], allKeys],
     ['空の env', { env: {} }, [], 'global_key\n'],
     ['--ns に一致なし', { env: { SHARED: 'lsec://global/global_key' } }, ['--ns', 'work'], 'work_key\n'],
     ['--ns global', { env: { SHARED: 'lsec://global/global_key' } }, ['--ns', 'global'], 'literal_key\n'],
@@ -78,17 +79,18 @@ describe('list の .lsec.json 表示 (e2e)', () => {
     expect(await listInTerminal(args)).toEqual({ exitCode: 0, stdout, stderr: '' });
   });
 
-  it.each([[[]], [['--ns', 'work']], [['--all']], [['--refs']]])(
-    'パイプ時は設定が有効でも不正でも従来の出力にする (%j)', async (args) => {
-      const list = () => runCli(['list', ...args], configDir, undefined, undefined, project);
-      const before = await list();
-      expect(before).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('_key'), stderr: '' });
-      for (const content of [mixed, 'private-value']) {
-        writeProject(content);
-        expect(await list()).toEqual(before);
-      }
-    },
-  );
+  it.each([
+    [[], 'global_key\n'],
+    [['--ns', 'work'], 'work_key\n'],
+    [['--all'], allKeys],
+    [['--refs'], 'lsec://global/global_key\n'],
+  ])('パイプ時は設定が有効でも不正でも従来の出力にする (%j)', async (args, stdout) => {
+    for (const content of [mixed, 'private-value']) {
+      writeProject(content);
+      expect(await runCli(['list', ...args], configDir, undefined, undefined, project))
+        .toEqual({ exitCode: 0, stdout, stderr: '' });
+    }
+  });
 
   it.each([
     ['不正な JSON', () => writeProject('{"env":{"TOKEN":"private-value"')],

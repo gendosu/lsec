@@ -277,7 +277,9 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
           expect(startIn(directory)).toEqual({ exitCode: 0, stdout: `${project}-dummy`, stderr: '' });
         }
       }
-      expect(startIn('.')).toMatchObject({ exitCode: 1, stdout: '' });
+      const outside = startIn('.');
+      expect(outside).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(outside.stderr).toContain('"TOKEN": Secret "token" was not found');
     });
 
     it('.lsec.json にない登録済みの変数は既定の参照を使い、未登録の変数は渡さない', async () => {

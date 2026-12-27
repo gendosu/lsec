@@ -43,6 +43,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     let sawNewline = false;
     let afterCR = false;
     let multiline = false;
+    let pasteInterrupt: 'SIGINT' | 'EOF' | undefined;
     let markerPrefix = '';
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingOutput = 0;
@@ -147,7 +148,9 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     function completeHidden(): void {
       if (settled || finalizing) return;
       finalizing = true;
-      if (multiline || (sawNewline && markerPrefix)) {
+      if (pasteInterrupt) {
+        finish(new PromptError(pasteInterrupt));
+      } else if (multiline || (sawNewline && markerPrefix)) {
         finish(new PromptError('MULTILINE'));
       } else if (inPaste || hiddenAnswer === undefined) {
         finish(new PromptError('EOF'));
@@ -155,6 +158,13 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         const answer = hiddenAnswer;
         disablePaste();
         if (!settled) writeOutput('\n', () => finish(undefined, answer));
+      }
+    }
+    function detachKeypress(): void {
+      for (const { event, added } of tracked) {
+        if (event === 'keypress') {
+          for (const listener of added) input.removeListener(event, listener as (...args: unknown[]) => void);
+        }
       }
     }
     function onHiddenData(chunk: Buffer | string): void {
@@ -178,11 +188,18 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
           multiline = true;
         } else if (token === '\r' || token === '\n') {
           sawNewline = true;
+        } else if (inPaste && !pasteInterrupt) {
+          const control = /[\x03\x04\x1a]/.exec(token);
+          if (control) {
+            // Readline would close or suspend here, leaving the rest of the paste to the shell.
+            pasteInterrupt = control[0] === '\x03' ? 'SIGINT' : 'EOF';
+            detachKeypress();
+          }
         }
         afterCR = token === '\r';
       }
       clearTimeout(idleTimer);
-      if (inPaste || sawNewline) {
+      if (inPaste || sawNewline || pasteInterrupt) {
         idleTimer = setTimeout(completeHidden, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);
       }
     }
@@ -257,11 +274,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
           hiddenAnswer = answer;
           // Keep consuming bytes without letting pasted control keys close
           // readline or edit the submitted answer while we drain the input.
-          for (const { event, added } of tracked) {
-            if (event === 'keypress') {
-              for (const listener of added) input.removeListener(event, listener as (...args: unknown[]) => void);
-            }
-          }
+          detachKeypress();
         } else {
           // Wait for pending question and echo writes before accepting.
           writeOutput('', () => finish(undefined, answer));

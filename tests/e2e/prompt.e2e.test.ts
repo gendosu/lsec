@@ -90,6 +90,28 @@ describe('interactive set (PTY)', () => {
     expect(snapshot()).toEqual([]);
   });
 
+  it.each([
+    ['Ctrl-C', '\x03', 130],
+    ['Ctrl-D', '\x04', 1],
+    ['Ctrl-Z', '\x1a', 1],
+  ] as const)('drains a bracketed paste containing %s before the first newline', async (_label, key, code) => {
+    const chunks = [pasteStart, key, secret + '\n', 'second-line\n', pasteEnd];
+    const result = await prompt(['set', 'token'], hiddenQuestion, chunks);
+    expect(result.parentInputBytes).toBe(0);
+    expect(result.exitCode).toBe(code);
+    expect(result.stdout + result.stderr).not.toMatch(/pty-sensitive-dummy|second-line|Secret .* saved/);
+    expect(snapshot()).toEqual([]);
+  });
+
+  it.each(['\x03', '\x04', '\x1a'])('drains a bracketed paste containing %j after the first newline', async (key) => {
+    const chunks = [pasteStart + secret + '\n', key, 'second-line\n', pasteEnd];
+    const result = await prompt(['set', 'token'], hiddenQuestion, chunks);
+    expect(result.parentInputBytes).toBe(0);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('No value was saved');
+    expect(snapshot()).toEqual([]);
+  });
+
   it('rejects an unterminated bracketed paste without hanging or saving', async () => {
     const result = await prompt(['set', 'token'], hiddenQuestion, pasteStart + secret + '\n');
     expect(result.exitCode).toBe(1);

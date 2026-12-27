@@ -255,7 +255,11 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         return;
       }
       try {
-        rl = readline.createInterface({ input, output: display, terminal: true });
+        rl = readline.createInterface({
+          input, output: display, terminal: true,
+          // A shorter wait would turn a slowly split paste marker into part of the answer.
+          ...(hidden && { escapeCodeTimeout: PASTE_IDLE_MS }),
+        });
       } finally {
         for (const entry of tracked) {
           entry.added = entry.stream.listeners(entry.event).filter((listener) =>

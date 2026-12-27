@@ -140,6 +140,19 @@ describe('promptHiddenPassword', () => {
     }
   });
 
+  it('keeps a slowly split paste-end marker out of the answer', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, output);
+    const check = expect(result).resolves.toBe('token');
+    input.write('\x1b[200~token\x1b');
+    // Readline's own timer ignores fake timers; its default escape timeout is 500 ms.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    input.write('[201~');
+    input.write('\r');
+    await check;
+  });
+
   it('keeps waiting after Escape followed by Enter, which readline does not submit', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

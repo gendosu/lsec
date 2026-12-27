@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### 追加
 
 - プロジェクトに `.lsec.json` を置くと、そこで `lsec run` と `lsec shim` が使う秘密を指定できるようにした。カレントディレクトリから親方向に探し、最も近いファイルを自動で使う。`run` では親の環境変数より優先し、shim では登録済みの変数の参照を差し替える。**確認なしで使われるため、信頼できないリポジトリでは、コマンドを実行する前に内容を確認すること。** 形式、優先順、リスクは README に記載した。
@@ -163,7 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - git 経由インストール時に `dist` がビルドされていなかった問題を、`prepare` スクリプト追加により修正
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/gendosu/lsec/releases/tag/v0.9.0
 [0.8.2]: https://github.com/gendosu/lsec/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gendosu/lsec/releases/tag/v0.8.1
 [0.8.0]: https://github.com/gendosu/lsec/releases/tag/v0.8.0

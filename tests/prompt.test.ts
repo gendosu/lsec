@@ -125,9 +125,9 @@ describe('promptHiddenPassword', () => {
       const result = promptHiddenPassword('Question? ', input, output);
       const check = expect(result).rejects.toMatchObject({ reason: 'MULTILINE' });
       input.write('\x1b[200~token\r');
-      await vi.advanceTimersByTimeAsync(150);
+      await vi.advanceTimersByTimeAsync(600);
       input.write('\nother\x1b[20');
-      await vi.advanceTimersByTimeAsync(150);
+      await vi.advanceTimersByTimeAsync(600);
       expect(bytes).not.toContain(disablePaste);
       input.write('1~');
       await vi.advanceTimersByTimeAsync(150);

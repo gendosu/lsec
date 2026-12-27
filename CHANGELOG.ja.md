@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
 ### セキュリティ
 
 - 単一バイナリ版で、Bun ランタイムを制御する環境変数により、作業ディレクトリのファイルがコードとして実行されうる問題を修正した。信頼できないリポジトリの `.lsec.json` から、この変数を設定できた。ラッパー、シェルの初期化ブロック、`lsec run` と shim の子プロセスに、`BUN_BE_BUN` と `BUN_OPTIONS` を引き継がないようにした。Node.js 用ライブラリと Node.js 上で動かす CLI には影響しない。
@@ -179,7 +181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - git 経由インストール時に `dist` がビルドされていなかった問題を、`prepare` スクリプト追加により修正
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/gendosu/lsec/releases/tag/v0.10.0
 [0.9.0]: https://github.com/gendosu/lsec/releases/tag/v0.9.0
 [0.8.2]: https://github.com/gendosu/lsec/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gendosu/lsec/releases/tag/v0.8.1

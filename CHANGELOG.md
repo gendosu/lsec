@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
 ### Security
 
 - Fixed a problem in the standalone binary where environment variables that control the Bun runtime could make files in the working directory run as code. A `.lsec.json` in an untrusted repository could set these variables. Wrappers, the shell initialization block, and the child processes of `lsec run` and shims no longer pass on `BUN_BE_BUN` and `BUN_OPTIONS`. The Node.js library and Node.js CLI are unaffected.
@@ -179,7 +181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed `dist` not being built on git-based installs, by adding a `prepare` script
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/gendosu/lsec/releases/tag/v0.10.0
 [0.9.0]: https://github.com/gendosu/lsec/releases/tag/v0.9.0
 [0.8.2]: https://github.com/gendosu/lsec/releases/tag/v0.8.2
 [0.8.1]: https://github.com/gendosu/lsec/releases/tag/v0.8.1

@@ -95,6 +95,7 @@ describe('interactive set (PTY)', () => {
     expect(result.exitCode).toBe(1);
     expect(snapshot()).toEqual([]);
   });
+
   it.each(interruptions)('%s fails without creating a store', async (_label, input, code) => {
     const result = await prompt(['set', 'token'], hiddenQuestion, input);
     expect(result.exitCode).toBe(code);
@@ -103,6 +104,17 @@ describe('interactive set (PTY)', () => {
     expect(result.stdout + result.stderr).not.toContain(secret);
     expect(snapshot()).toEqual([]);
   });
+
+  // Bun's stdout pipe does not report EPIPE in these cases, leaving the prompt waiting for input.
+  it.skipIf(process.env.LSEC_E2E_CLI).each(['before-start', 'after-prompt'] as const)(
+    'reports a sanitized error for a stdout pipe broken %s', async (when) => {
+      const result = await runCliInPty(['set', 'token'], configDir, hiddenQuestion, secret + '\r', undefined, when);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toBe('Error: Interactive prompt failed.\n');
+      expect(result.terminalRestored).toBe(true);
+      expect(snapshot()).toEqual([]);
+    },
+  );
 
   it.each(interruptions)('%s preserves the existing value and files', async (_label, input, code) => {
     await seed();

@@ -15,16 +15,31 @@ import tty
 def run(spec):
     master, slave = pty.openpty()
     child = None
+    stdout_reader = stdout_writer = None
     try:
         os.set_blocking(master, False)
         before = termios.tcgetattr(slave)
+        break_stdout = spec.get("breakStdout")
+        if break_stdout:
+            stdout_reader, stdout_writer = os.pipe()
+            if break_stdout == "before-start":
+                os.close(stdout_reader)
+                stdout_reader = None
         child = subprocess.Popen(
-            spec["command"], stdin=slave, stdout=slave, stderr=subprocess.PIPE,
+            spec["command"], stdin=slave,
+            stdout=slave if stdout_writer is None else stdout_writer, stderr=subprocess.PIPE,
             start_new_session=True,
         )
+        if stdout_writer is not None:
+            os.close(stdout_writer)
+            stdout_writer = None
         stdout = bytearray()
         stderr = bytearray()
-        readers = {master: stdout, child.stderr.fileno(): stderr}
+        readers = {child.stderr.fileno(): stderr}
+        if not break_stdout:
+            readers[master] = stdout
+        elif stdout_reader is not None:
+            readers[stdout_reader] = stdout
         chunks = spec["input"]
         if isinstance(chunks, str):
             chunks = [chunks]
@@ -40,6 +55,10 @@ def run(spec):
                 raise TimeoutError("Prompt or CLI completion timed out")
             now = time.monotonic()
             if send_at is None and spec["prompt"].encode() in stdout:
+                if stdout_reader is not None:
+                    readers.pop(stdout_reader, None)
+                    os.close(stdout_reader)
+                    stdout_reader = None
                 send_at = now
             if send_at is not None and now >= send_at and not payload:
                 chunk = next(chunks, None)
@@ -49,7 +68,12 @@ def run(spec):
                     send_at = float("inf")
 
             if child.poll() is not None and terminal_restored is None:
-                terminal_restored = termios.tcgetattr(slave) == before
+                restored = termios.tcgetattr(slave)
+                # macOS can set PENDIN when raw mode is restored before any input arrives.
+                pending_input = getattr(termios, "PENDIN", 0)
+                restored[3] &= ~pending_input
+                before[3] &= ~pending_input
+                terminal_restored = restored == before
                 # Read as the parent on the same terminal, including partial lines.
                 tty.setraw(slave, termios.TCSANOW)
                 readers[slave] = None
@@ -78,7 +102,7 @@ def run(spec):
                     del readers[fd]
             if terminal_restored is not None and not ready and send_at in (None, float("inf")):
                 break
-        if send_at is None:
+        if send_at is None and break_stdout != "before-start":
             raise RuntimeError("CLI exited without displaying the expected prompt")
         code = child.wait(timeout=1)
         return {
@@ -94,6 +118,10 @@ def run(spec):
                 os.killpg(child.pid, signal.SIGKILL)
             child.wait(timeout=2)
             child.stderr.close()
+        if stdout_reader is not None:
+            os.close(stdout_reader)
+        if stdout_writer is not None:
+            os.close(stdout_writer)
         os.close(master)
         os.close(slave)
 

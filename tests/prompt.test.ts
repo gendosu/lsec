@@ -57,7 +57,6 @@ describe('promptHiddenPassword', () => {
     ['Ctrl-D', (input: PassThrough, _output: PassThrough) => input.write('\x04'), 'EOF'],
     ['end of input', (input: PassThrough, _output: PassThrough) => input.end(), 'EOF'],
     ['input error', (input: PassThrough, _output: PassThrough) => input.destroy(new Error('sensitive-dummy')), 'IO'],
-    ['output error', (_input: PassThrough, output: PassThrough) => output.emit('error', new Error('sensitive-dummy')), 'IO'],
   ] as const)('disables bracketed paste after %s', async (kind, interrupt, expected) => {
     const input = new PassThrough();
     const output = new PassThrough();
@@ -71,6 +70,48 @@ describe('promptHiddenPassword', () => {
     expect(bytes.split(disablePaste)).toHaveLength(2);
     expect(bytes.indexOf(disablePaste)).toBeGreaterThan(bytes.indexOf(enablePaste));
     expect(bytes).not.toMatch(/token|other|sensitive-dummy/);
+  });
+
+  it('does not try to disable bracketed paste after an output error', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const write = vi.spyOn(output, 'write');
+    const result = promptHiddenPassword('Question? ', input, output);
+    output.emit('error', new Error('sensitive-dummy'));
+    await expect(result).rejects.toMatchObject({ reason: 'IO' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(write.mock.calls.map(([chunk]) => chunk.toString())).not.toContain(disablePaste);
+    expect(output.listenerCount('error')).toBe(0);
+  });
+
+  it.each([
+    ['Ctrl-C', '\x03', 'SIGINT'],
+    ['multiline rejection', 'token\nother', 'MULTILINE'],
+  ] as const)('handles two delayed output errors after %s', async (_label, keys, reason) => {
+    const input = new PassThrough();
+    const output = new Writable();
+    const failWrites: Array<() => void> = [];
+    vi.spyOn(output, 'write').mockImplementation((chunk, encodingOrCallback, callback) => {
+      const done = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback!;
+      if (chunk.toString() === enablePaste) {
+        done();
+      } else {
+        // A writable can report each failed write separately, as a pipe can.
+        failWrites.push(() => {
+          const error = new Error('sensitive-dummy');
+          done(error);
+          output.emit('error', error);
+        });
+      }
+      return true;
+    });
+    const result = promptHiddenPassword('Question? ', input, output);
+    input.write(keys);
+    await expect(result).rejects.toMatchObject({ reason });
+    expect(failWrites).toHaveLength(2);
+    for (const failWrite of failWrites) expect(failWrite).not.toThrow();
+    expect(output.listenerCount('error')).toBe(0);
+    expect(output.listenerCount('close')).toBe(0);
   });
 
   it('waits for a split paste-end after a gap longer than the unbracketed drain window', async () => {

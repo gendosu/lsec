@@ -46,8 +46,9 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     let markerPrefix = '';
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingOutput = 0;
+    let pendingOutputErrors = 0;
     let outputFailed = false;
-    let outputErrorSeen = false;
+    let streamError: 'none' | 'pending' | 'emitted' = 'none';
     let outputClosed = false;
     // readline also writes cursor controls outside _writeToOutput. Forward
     // through an owned stream so synchronous failures during editing reject
@@ -59,13 +60,19 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       try {
         output.write(chunk, (error) => {
           pendingOutput--;
-          if (error) outputFailed = true;
-          else onSuccess?.();
+          if (error) {
+            // A Writable can reject several buffered writes with its one stream error.
+            if (error !== output.errored) pendingOutputErrors++;
+            else if (streamError === 'none') streamError = 'pending';
+            failOutput();
+          } else {
+            onSuccess?.();
+          }
           releaseOutputErrorListener();
         });
       } catch {
         pendingOutput--;
-        onError();
+        failOutput();
       }
     }
     function forwardOutput(chunk: Buffer): void {
@@ -105,7 +112,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         input.removeListener('error', onError);
         input.removeListener('data', onHiddenData);
         releaseOutputErrorListener();
-        output.removeListener('finish', onError);
+        output.removeListener('finish', failOutput);
         output.removeListener('resize', onResize);
         rl?.removeListener('error', onError);
         rl?.removeListener('SIGINT', onInterrupt);
@@ -127,9 +134,14 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     function onError(): void {
       finish(new PromptError('IO'));
     }
+    function failOutput(): void {
+      outputFailed = true;
+      onError();
+    }
     function disablePaste(): void {
       if (!pasteEnabled) return;
       pasteEnabled = false;
+      if (outputFailed || output.errored || output.destroyed || output.writableEnded) return;
       writeOutput(DISABLE_PASTE);
     }
     function completeHidden(): void {
@@ -177,19 +189,21 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     function releaseOutputErrorListener(): void {
       // Cancellation can finish before an earlier write fails. Keep the error
       // handler until all write callbacks AND any subsequent error event run.
-      if (settled && (outputClosed || (pendingOutput === 0 && (!outputFailed || outputErrorSeen)))) {
+      const outputDrained = pendingOutput === 0 && pendingOutputErrors === 0 && streamError !== 'pending';
+      if (settled && (outputClosed || outputDrained)) {
         output.removeListener('error', onOutputError);
         output.removeListener('close', onOutputClose);
       }
     }
-    function onOutputError(): void {
-      outputErrorSeen = true;
-      onError();
+    function onOutputError(error: Error): void {
+      if (error === output.errored) streamError = 'emitted';
+      else if (pendingOutputErrors > 0) pendingOutputErrors--;
+      failOutput();
       releaseOutputErrorListener();
     }
     function onOutputClose(): void {
       outputClosed = true;
-      onError();
+      failOutput();
       releaseOutputErrorListener();
     }
 
@@ -199,15 +213,15 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     input.on('close', onEnd);
     output.on('error', onOutputError);
     output.on('close', onOutputClose);
-    output.on('finish', onError);
+    output.on('finish', failOutput);
     output.on('resize', onResize);
     try {
       if (input.readableEnded || input.destroyed) {
         onEnd();
         return;
       }
-      if (output.destroyed || output.writableEnded) {
-        onError();
+      if (output.errored || output.destroyed || output.writableEnded) {
+        failOutput();
         return;
       }
       try {

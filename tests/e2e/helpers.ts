@@ -13,10 +13,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-const PTY_HARNESS = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'prompt-pty.py');
-const CLI_PATH = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../dist/cli.js');
+const PTY_HARNESS = fileURLToPath(new URL('./prompt-pty.py', import.meta.url));
+const CLI_PATH = fileURLToPath(new URL('../../dist/cli.js', import.meta.url));
 
 /**
  * When set, e2e tests spawn this executable directly (no node interpreter)

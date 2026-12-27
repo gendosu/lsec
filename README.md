@@ -568,7 +568,7 @@ Put a `.lsec.json` in a project to choose the secrets that `lsec run` and shims 
 ```
 
 - lsec searches from the current directory up to the root and uses only the first `.lsec.json` it finds. Files at different levels are not merged. To ignore a parent's file and keep the usual settings, use `{"env": {}}`.
-- `env` is required and no other top-level keys are allowed. Values must be `lsec://<namespace>/<key>` references without control characters; plain values and `PATH` are rejected. The whole file is validated, including variables that are overridden or not registered with the shim.
+- `env` is required and no other top-level keys are allowed. Values must be `lsec://<namespace>/<key>` references without control characters; plain values and `PATH` are rejected. The whole file is validated, including variables that are overridden or not registered with the shim. If the same key appears more than once, only the last value is used, and the earlier ones are not validated.
 - Precedence for the same variable:
   - `lsec run`: `--dotenv` > `.lsec.json` > parent environment
   - shims: `.lsec.json` > the references registered with `shim add` > parent environment

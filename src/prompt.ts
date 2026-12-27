@@ -43,7 +43,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     let sawNewline = false;
     let afterCR = false;
     let multiline = false;
-    let pasteInterrupt: 'SIGINT' | 'EOF' | undefined;
+    let interrupt: 'SIGINT' | 'EOF' | undefined;
     let markerPrefix = '';
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingOutput = 0;
@@ -155,8 +155,8 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       finalizing = true;
       if (outputFailed) {
         finish(new PromptError('IO'));
-      } else if (pasteInterrupt) {
-        finish(new PromptError(pasteInterrupt));
+      } else if (interrupt) {
+        finish(new PromptError(interrupt));
       } else if (multiline || (sawNewline && markerPrefix)) {
         finish(new PromptError('MULTILINE'));
       } else if (inPaste || hiddenAnswer === undefined) {
@@ -168,7 +168,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       }
     }
     function drainPending(): boolean {
-      return inPaste || sawNewline || pasteInterrupt !== undefined;
+      return inPaste || sawNewline || interrupt !== undefined;
     }
     function detachKeypress(): void {
       for (const { event, added } of tracked) {
@@ -183,7 +183,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     }
     function onInputIdle(): void {
       // Readline does not submit on Escape followed by Enter, so keep waiting.
-      if (hiddenAnswer === undefined && !inPaste && !multiline && !markerPrefix && !pasteInterrupt && !outputFailed) {
+      if (hiddenAnswer === undefined && !inPaste && !multiline && !markerPrefix && !interrupt && !outputFailed) {
         sawNewline = false;
         afterCR = false;
       } else {
@@ -211,14 +211,14 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
           multiline = true;
         } else if (token === '\r' || token === '\n') {
           sawNewline = true;
-        } else if (inPaste && !pasteInterrupt) {
-          const control = /[\x03\x04\x1a]/.exec(token);
-          if (control) pasteInterrupt = control[0] === '\x03' ? 'SIGINT' : 'EOF';
+        } else if (!interrupt) {
+          const control = (inPaste ? /[\x03\x04\x1a]/ : /\x03/).exec(token);
+          if (control) interrupt = control[0] === '\x03' ? 'SIGINT' : 'EOF';
         }
         afterCR = token === '\r';
       }
       // Readline could close or suspend on a later control key, leaving the rest to the shell.
-      if (multiline || pasteInterrupt) detachKeypress();
+      if (multiline || interrupt) detachKeypress();
       clearTimeout(idleTimer);
       if (drainPending() || outputFailed) restartIdleTimer();
     }

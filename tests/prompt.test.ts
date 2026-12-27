@@ -171,6 +171,17 @@ describe('promptHiddenPassword', () => {
     await check;
   });
 
+  it.each([
+    ['one chunk', ['\x03token\nother']],
+    ['separate chunks', ['\x03', 'token\nother']],
+  ])('reports Ctrl-C typed before multiline input in %s', async (_label, chunks) => {
+    const input = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, new PassThrough());
+    const check = expect(result).rejects.toMatchObject({ reason: 'SIGINT' });
+    for (const chunk of chunks) input.write(chunk);
+    await check;
+  });
+
   it('keeps a slowly split paste-end marker out of the answer', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

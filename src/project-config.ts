@@ -26,8 +26,10 @@ function currentDirectory(): string {
   try {
     const directory = process.cwd();
     // A non-UTF-8 name is decoded lossily, so the reported path may not exist
-    // and a config in it would look absent.
-    fs.statSync(directory);
+    // or may belong to another directory.
+    const reported = fs.statSync(directory, { bigint: true });
+    const actual = fs.statSync('.', { bigint: true });
+    if (reported.dev !== actual.dev || reported.ino !== actual.ino) throw new Error();
     return directory;
   } catch {
     throw new Error(`Cannot look for ${FILE_NAME}: the current directory is unavailable.`);

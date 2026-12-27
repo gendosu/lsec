@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectConfig } from '../src/project-config.js';
 
 const reference = 'lsec://work/token';
+const initialDirectory = process.cwd();
 let root: string;
 let project: string;
 let nested: string;
@@ -20,11 +21,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  process.chdir(initialDirectory);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
 function enter(directory: string) {
-  vi.spyOn(process, 'cwd').mockReturnValue(directory);
+  process.chdir(directory);
 }
 
 function write(directory: string, content: unknown): string {
@@ -106,7 +108,7 @@ describe('search', () => {
     enter(nested);
     fs.chmodSync(nested, 0);
     try {
-      expect(failure()).toContain(`${JSON.stringify(path.join(nested, '.lsec.json'))}: it could not be read`);
+      expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
     } finally {
       fs.chmodSync(nested, 0o700);
     }
@@ -121,7 +123,13 @@ describe('search', () => {
 
   it('rejects a current directory whose reported path does not exist, without using a parent', () => {
     write(project, { env: { TOKEN: reference } });
-    enter(path.join(project, 'removed'));
+    vi.spyOn(process, 'cwd').mockReturnValue(path.join(project, 'removed'));
+    expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
+  });
+
+  it('rejects a current directory whose reported path is another directory, without using its file', () => {
+    write(nested, { env: { TOKEN: reference } });
+    vi.spyOn(process, 'cwd').mockReturnValue(nested);
     expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
   });
 });

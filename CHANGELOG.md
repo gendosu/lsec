@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The hidden `lsec set` prompt now rejects multiline pastes and drains the remaining pasted input before returning to the shell. Previously the first line could be saved and the rest could reach the shell.
+
 ## [0.10.0] - 2026-12-27
 
 ### Security

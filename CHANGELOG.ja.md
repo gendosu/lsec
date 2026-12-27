@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### セキュリティ
+
+- `lsec set` の非表示プロンプトで複数行の貼り付けを拒否し、残りの入力を読み捨ててからシェルに戻るようにした。従来は先頭行だけが保存され、残りがシェルに渡る場合があった。
+
 ## [0.10.0] - 2026-12-27
 
 ### セキュリティ

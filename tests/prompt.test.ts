@@ -140,6 +140,19 @@ describe('promptHiddenPassword', () => {
     }
   });
 
+  it('drains a second paste whose start marker is split after the first newline', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let settled = false;
+    const result = promptHiddenPassword('Question? ', input, output).finally(() => { settled = true; });
+    const check = expect(result).rejects.toMatchObject({ reason: 'MULTILINE' });
+    input.write('token\r\x1b[20');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(settled).toBe(false);
+    input.write('0~other\x1b[201~');
+    await check;
+  });
+
   it('keeps a slowly split paste-end marker out of the answer', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

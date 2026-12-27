@@ -213,7 +213,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       if (multiline || pasteInterrupt) detachKeypress();
       clearTimeout(idleTimer);
       if (drainPending() || outputFailed) {
-        idleTimer = setTimeout(onInputIdle, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);
+        idleTimer = setTimeout(onInputIdle, inPaste || markerPrefix ? PASTE_IDLE_MS : INPUT_IDLE_MS);
       }
     }
     function releaseOutputErrorListener(): void {

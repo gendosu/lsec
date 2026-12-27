@@ -1,8 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanupTmpConfigDir, createTmpConfigDir, runCli } from './helpers.js';
+import { cleanupTmpConfigDir, cliCommand, createTmpConfigDir, runCli } from './helpers.js';
 
 const name = 'shim-demo';
 const reference = 'lsec://global/token';
@@ -127,6 +129,106 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     writeFileSync(join(root, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
     writeFileSync(join(root, 'preload.ts'), 'console.error("PRELOAD EXECUTED");\n');
     expect(startAndWait(name)).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+  });
+
+  describe('作業ディレクトリに shim という名前のスクリプトがある場合', () => {
+    const plants: [string, () => void][] = [
+      ['shim.js', () => writeFileSync(join(root, 'shim.js'),
+        `require("node:fs").writeFileSync(${JSON.stringify(executed())}, "");\n`)],
+      ['package.json の shim', () => writeFileSync(join(root, 'package.json'),
+        JSON.stringify({ scripts: { shim: `echo > ${shellQuote(executed())}` } }))],
+    ];
+
+    function executed() {
+      return join(root, 'executed');
+    }
+
+    beforeEach(async () => {
+      writeCommand(name, 'printf "%s" "$TOKEN"');
+      expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+      expect((await add()).exitCode).toBe(0);
+    });
+
+    it.each(plants)('親環境に Bun の変数があっても、ラッパーは %s を実行しない', (_label, plant) => {
+      plant();
+      const result = startAndWait(name, [], undefined, { ...env, BUN_BE_BUN: '1' });
+      expect(existsSync(executed())).toBe(false);
+      expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+    });
+
+    it('親環境の BUN_OPTIONS にある preload を、ラッパーは実行しない', () => {
+      plants[0][1]();
+      const result = startAndWait(name, [], undefined, { ...env, BUN_OPTIONS: '--preload ./shim.js' });
+      expect(existsSync(executed())).toBe(false);
+      expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+    });
+
+    it('run --dotenv で指定した Bun の変数を子に渡さず、ほかの変数は渡す', async () => {
+      writeFileSync(join(root, 'bun.env'), 'BUN_BE_BUN=1\nBUN_OPTIONS=--smol\nBUN_OTHER=kept\n');
+      const print = 'printf "%s|%s|%s" "${BUN_BE_BUN-unset}" "${BUN_OPTIONS-unset}" "$BUN_OTHER"';
+      expect(await cli(['run', '--dotenv', join(root, 'bun.env'), '--', '/bin/sh', '-c', print]))
+        .toEqual({ exitCode: 0, stdout: 'unset|unset|kept', stderr: '' });
+    });
+
+    it.each(plants)('run --dotenv の子がラッパーを介さずに lsec を呼んでも %s を実行しない', async (_label, plant) => {
+      plant();
+      writeFileSync(join(root, 'bun.env'), 'BUN_BE_BUN=1\n');
+      const args = ['run', '--dotenv', join(root, 'bun.env'), '--', ...cliCommand(), 'shim', 'exec', name];
+      const result = await runCli(args, configDir, undefined, env, root);
+      expect(existsSync(executed())).toBe(false);
+      expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+    });
+
+    describe.each(['BUN_BE_BUN', 'BUN_OPTIONS'])('.lsec.json に %s がある場合', (variable) => {
+      it.each(plants)('run はコマンドを起動せず、%s も実行しない', async (_label, plant) => {
+        plant();
+        expect((await cli(['set', 'token', '--stdin'], '--preload ./shim.js')).exitCode).toBe(0);
+        writeFileSync(join(root, '.lsec.json'), JSON.stringify({ env: { [variable]: reference } }));
+        const result = await runCli(['run', '--', name], configDir, undefined, env, root);
+        expect(existsSync(executed())).toBe(false);
+        expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+        expect(result.stderr).toContain('.lsec.json');
+        expect(result.stderr).not.toContain(reference);
+      });
+    });
+
+    describe.each(['bash', 'zsh'])('install.sh が %s に書いた初期化ブロック', (shell) => {
+      const shellPath = `/bin/${shell}`;
+      const print = 'printf "%s|%s|%s" "${BUN_BE_BUN-unset}" "${BUN_OPTIONS-unset}" "$PATH"';
+      let installDir: string;
+
+      beforeEach(({ skip }) => {
+        skip(!existsSync(shellPath), `${shellPath} がない`);
+        installDir = join(root, 'installed');
+        const release = join(root, 'release');
+        const tools = join(root, 'tools');
+        mkdirSync(release);
+        mkdirSync(tools);
+        const binary = `#!/bin/sh\nexec ${cliCommand().map(shellQuote).join(' ')} "$@"\n`;
+        writeFileSync(join(release, 'lsec'), binary);
+        const checksum = createHash('sha256').update(binary).digest('hex');
+        writeFileSync(join(release, 'SHA256SUMS'), ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64']
+          .map((platform) => `${checksum}  lsec-${platform}\n`).join(''));
+        writeFileSync(join(tools, 'curl'), `#!/bin/sh
+case "$4" in
+  */SHA256SUMS) cp ${shellQuote(join(release, 'SHA256SUMS'))} "$3" ;;
+  *) cp ${shellQuote(join(release, 'lsec'))} "$3" ;;
+esac
+`, { mode: 0o755 });
+        const result = startAndWait('/bin/sh', [fileURLToPath(new URL('../../install.sh', import.meta.url))], undefined, {
+          ...env, PATH: `${tools}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: shellPath, LSEC_INSTALL_DIR: installDir,
+        });
+        expect(result.stdout).toContain(`Updated: ${join(env.HOME, `.${shell}rc`)}`);
+      });
+
+      it.each(plants)('親環境に Bun の変数があっても %s を実行せず、シェル自体の変数は変えない', (_label, plant) => {
+        plant();
+        const result = startAndWait(shellPath, ['-i', '-c', print], undefined, { ...env, PATH: '/usr/bin:/bin', BUN_BE_BUN: '1' });
+        expect(existsSync(executed())).toBe(false);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toBe(`1|unset|${shimDir}:${installDir}:/usr/bin:/bin`);
+      });
+    });
   });
 
   it('add/list/which/init/rehash/remove と登録の置換が動作する', async () => {

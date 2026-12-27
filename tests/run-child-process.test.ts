@@ -129,6 +129,21 @@ describe('runChildProcess', () => {
     expect(await result).toBe(expected);
   });
 
+  it('withholds the Bun runtime variables without changing the given environment or losing __proto__', async () => {
+    const child = mockChild();
+    const env = Object.assign(Object.create(null) as Record<string, string>, {
+      TOKEN: secret, BUN_BE_BUN: '1', BUN_OPTIONS: '--smol', BUN_OTHER: 'kept',
+    });
+    env['__proto__'] = 'proto-value';
+    const original = Object.entries(env);
+    const result = runChildProcess('child-command', [], env);
+    child.emit('close', 0, null);
+    await result;
+    const passed = vi.mocked(spawn).mock.calls[0][2].env!;
+    expect(Object.entries(passed)).toEqual([['TOKEN', secret], ['BUN_OTHER', 'kept'], ['__proto__', 'proto-value']]);
+    expect(Object.entries(env)).toEqual(original);
+  });
+
   it.each(signals)('forwards every %s and waits for close, preserving the child exit code', async (signal) => {
     const child = mockChild();
     const result = runChildProcess('child-command', [], {});

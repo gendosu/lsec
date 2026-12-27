@@ -548,7 +548,8 @@ lsec shim list
 gh auth status
 ```
 
-- `add` を再実行すると定義全体を置き換えます。`--env` は複数指定でき、同名なら最後の参照が優先されます。平文、PATH の指定、`--dotenv` は使えません。
+- `add` を再実行すると定義全体を置き換えます。`--env` は複数指定でき、同名なら最後の参照が優先されます。平文と `--dotenv` は使えません。
+- プログラムの実行環境を変える変数は登録できません。対象は `PATH`、`HOME`、`ENV`、`BASH_ENV`、`ZDOTDIR`、`SHELLOPTS`、`NODE_OPTIONS`、`NODE_PATH`、`ELECTRON_RUN_AS_NODE`、`LOCAL_SECRET_CONFIG_DIR` と、`BUN_`、`LD_`、`DYLD_`、`XDG_`、`GIT_` で始まる名前です。`GITHUB_TOKEN` や `NODE_AUTH_TOKEN` は使えます。
 - `~/.config/local-secret/shims.json`（または `LOCAL_SECRET_CONFIG_DIR` 配下）に参照を保存します。ラッパーは `${XDG_DATA_HOME:-$HOME/.local/share}/lsec/shims` に生成します。lsec の移設後や更新中断後は `lsec shim rehash`、解除には `lsec shim remove gh` を使います。
 - 設定した PATH を継承して名前で起動する場合に有効です。GUI アプリや cron などでは PATH が異なる場合があります。絶対パスでの直接起動は対象外です。
 - プロジェクトの [`.lsec.json`](#lsecjson-でプロジェクトごとに秘密を切り替える) で、登録済みの変数の参照を差し替えられます。
@@ -568,7 +569,7 @@ gh auth status
 ```
 
 - カレントディレクトリからルートまで親方向に探し、最初に見つかった `.lsec.json` だけを使います。複数の階層の設定は合成しません。親の設定を使わず従来の設定で動かすには、`{"env": {}}` と書きます。
-- `env` は必須で、トップレベルにほかのキーは書けません。値に書けるのは、制御文字を含まない `lsec://<namespace>/<key>` 参照だけです。平文と `PATH` は拒否します。上書きされる変数や shim に未登録の変数も含めて、ファイル全体を検証します。同じキーが複数ある場合は最後の値だけを使い、それより前の値は検証しません。
+- `env` は必須で、トップレベルにほかのキーは書けません。値に書けるのは、制御文字を含まない `lsec://<namespace>/<key>` 参照だけです。平文と、[`shim add` で登録できない変数名](#shim-でいつものコマンドに秘密を渡す)は拒否します。上書きされる変数や shim に未登録の変数も含めて、ファイル全体を検証します。同じキーが複数ある場合は最後の値だけを使い、それより前の値は検証しません。
 - 同名の変数の優先順は次のとおりです。
   - `lsec run`: `--dotenv` > `.lsec.json` > 親の環境変数
   - shim: `.lsec.json` > `shim add` で登録した参照 > 親の環境変数

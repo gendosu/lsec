@@ -3,6 +3,8 @@ import { constants as osConstants } from 'node:os';
 
 /** Runs a child with inherited stdio and propagates its exit code or 128 + signal number. */
 export function runChildProcess(command: string, args: string[], env: Record<string, string>): Promise<number> {
+  // A standalone lsec started by the child would act on these before running its own code.
+  const { BUN_BE_BUN, BUN_OPTIONS, ...childEnv } = env;
   return new Promise((resolve, reject) => {
     let child: ChildProcess | undefined;
     let spawned = false;
@@ -42,7 +44,7 @@ export function runChildProcess(command: string, args: string[], env: Record<str
     process.on('SIGINT', onSigint);
 
     try {
-      child = spawn(command, args, { stdio: 'inherit', env });
+      child = spawn(command, args, { stdio: 'inherit', env: childEnv });
       child.once('spawn', () => {
         spawned = true;
         for (const signal of pending.splice(0)) forward(signal);

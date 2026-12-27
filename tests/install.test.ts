@@ -380,6 +380,17 @@ fi
     expect(load().stderr).toBe('');
   });
 
+  it.each(['bash', 'zsh'])('clears the Bun variables only for the installed binary in %s', (shell) => {
+    const log = '$HOME/variables.log';
+    const f = fixture({ binary: `#!/bin/sh\nprintf '%s|%s\\n' "\${BUN_BE_BUN-unset}" "\${BUN_OPTIONS-unset}" > "${log}"\n` });
+    expect(f.run({ SHELL: '/bin/' + shell }).status).toBe(0);
+    if (!fs.existsSync('/bin/' + shell)) return;
+    const result = spawnSync('/bin/' + shell, ['-c', '. "$1"; echo "$BUN_BE_BUN|$BUN_OPTIONS"', shell, path.join(f.root, `.${shell}rc`)],
+      { env: { ...f.env, BUN_BE_BUN: '1', BUN_OPTIONS: '--smol' }, encoding: 'utf8' });
+    expect(fs.readFileSync(path.join(f.root, 'variables.log'), 'utf8')).toBe('unset|unset\n');
+    expect(result).toMatchObject({ stdout: '1|--smol\n', stderr: '' });
+  });
+
   it('respects ZDOTDIR and existing manual initialization', () => {
     const f = fixture({ binary });
     const rc = path.join(f.tmpDir, '.zshrc');

@@ -548,7 +548,8 @@ lsec shim list
 gh auth status
 ```
 
-- Repeating `add` replaces the whole definition. Repeat `--env` for multiple variables. The last reference for each name wins. Plain values, PATH assignments and `--dotenv` are unsupported.
+- Repeating `add` replaces the whole definition. Repeat `--env` for multiple variables. The last reference for each name wins. Plain values and `--dotenv` are unsupported.
+- Variables that change how programs run are rejected: `PATH`, `HOME`, `ENV`, `BASH_ENV`, `ZDOTDIR`, `SHELLOPTS`, `NODE_OPTIONS`, `NODE_PATH`, `ELECTRON_RUN_AS_NODE`, `LOCAL_SECRET_CONFIG_DIR`, and names starting with `BUN_`, `LD_`, `DYLD_`, `XDG_` or `GIT_`. `GITHUB_TOKEN` and `NODE_AUTH_TOKEN` are allowed.
 - References live in `~/.config/local-secret/shims.json` (or under `LOCAL_SECRET_CONFIG_DIR`). Wrappers live in `${XDG_DATA_HOME:-$HOME/.local/share}/lsec/shims`. Run `lsec shim rehash` after moving lsec or interrupting an update. Use `lsec shim remove gh` to unregister.
 - Callers must inherit the configured PATH and invoke the command by name. GUI apps and cron may use a different PATH. Absolute paths bypass the wrapper.
 - A project's [`.lsec.json`](#switch-secrets-per-project-with-lsecjson) replaces the references of registered variables.
@@ -568,7 +569,7 @@ Put a `.lsec.json` in a project to choose the secrets that `lsec run` and shims 
 ```
 
 - lsec searches from the current directory up to the root and uses only the first `.lsec.json` it finds. Files at different levels are not merged. To ignore a parent's file and keep the usual settings, use `{"env": {}}`.
-- `env` is required and no other top-level keys are allowed. Values must be `lsec://<namespace>/<key>` references without control characters; plain values and `PATH` are rejected. The whole file is validated, including variables that are overridden or not registered with the shim. If the same key appears more than once, only the last value is used, and the earlier ones are not validated.
+- `env` is required and no other top-level keys are allowed. Values must be `lsec://<namespace>/<key>` references without control characters; plain values are rejected, and so are the variable names that [`shim add` rejects](#pass-secrets-to-commands-with-shim). The whole file is validated, including variables that are overridden or not registered with the shim. If the same key appears more than once, only the last value is used, and the earlier ones are not validated.
 - Precedence for the same variable:
   - `lsec run`: `--dotenv` > `.lsec.json` > parent environment
   - shims: `.lsec.json` > the references registered with `shim add` > parent environment

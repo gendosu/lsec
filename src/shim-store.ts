@@ -11,10 +11,21 @@ type ShimDefinitions = Record<string, ShimEnv>;
 type WrapperState = 'missing' | 'managed' | 'unmanaged';
 
 const READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
-const INVALID_ASSIGNMENT = 'Invalid shim environment assignment. Expected NAME=lsec://namespace/key with a name other than PATH.';
+const RUNTIME_NAME = new RegExp('^(?:PATH|HOME|ENV|BASH_ENV|ZDOTDIR|SHELLOPTS|NODE_OPTIONS|NODE_PATH|' +
+  'ELECTRON_RUN_AS_NODE|LOCAL_SECRET_CONFIG_DIR|(?:BUN|LD|DYLD|XDG|GIT)_.*)$');
+export const RUNTIME_NAME_HINT = 'PATH or another variable that changes how programs run, such as HOME, NODE_OPTIONS or GIT_*';
+const INVALID_ASSIGNMENT = 'Invalid shim environment assignment. Expected NAME=lsec://namespace/key, ' +
+  `where NAME is not ${RUNTIME_NAME_HINT}.`;
 const INVALID_DEFINITIONS = 'Invalid shim definitions. Repair shims.json before continuing.';
 
 export function validateAssignment(name: string, reference: unknown): asserts reference is string {
+  if (RUNTIME_NAME.test(name)) throw new Error(INVALID_ASSIGNMENT);
+  validateStoredAssignment(name, reference);
+}
+
+// Applying RUNTIME_NAME here would let one definition saved by an older version
+// disable every shim, including the command that removes it.
+function validateStoredAssignment(name: string, reference: unknown): asserts reference is string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name === 'PATH' ||
       typeof reference !== 'string' || reference.includes('\0')) {
     throw new Error(INVALID_ASSIGNMENT);
@@ -40,7 +51,7 @@ function readDefinitions(data: string): ShimDefinitions {
       if (!isRecord(env) || Object.keys(env).length === 0) throw new Error(INVALID_DEFINITIONS);
       const entries: ShimEnv = Object.create(null);
       for (const [key, reference] of Object.entries(env)) {
-        validateAssignment(key, reference);
+        validateStoredAssignment(key, reference);
         entries[key] = reference;
       }
       result[name] = entries;
@@ -192,7 +203,7 @@ export class ShimStore {
     let tempExists = true;
     try {
       try {
-        fs.writeFileSync(fd, `${marker}exec ${command} "$@"\n`);
+        fs.writeFileSync(fd, `${marker}unset BUN_BE_BUN BUN_OPTIONS\nexec ${command} "$@"\n`);
         fs.fchmodSync(fd, 0o755);
       } finally {
         fs.closeSync(fd);

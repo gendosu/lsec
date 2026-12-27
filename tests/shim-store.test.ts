@@ -80,6 +80,21 @@ it('uses a private temporary file and publishes an executable wrapper with liter
   ]);
 });
 
+it('clears the Bun variables before starting the launcher, also in a wrapper regenerated from an older one', () => {
+  const launcher = path.join(root, 'launcher');
+  fs.writeFileSync(launcher, '#!/bin/sh\nprintf "%s|%s" "${BUN_BE_BUN-unset}" "${BUN_OPTIONS-unset}"\n', { mode: 0o700 });
+  const withLauncher = new ShimStore(configDir, shimDir, [launcher]);
+  withLauncher.add('git', ['TOKEN=lsec://global/token']);
+  const wrapper = path.join(shimDir, 'git');
+  const run = () => spawnSync(wrapper, { env: { BUN_BE_BUN: '1', BUN_OPTIONS: '--smol' }, encoding: 'utf8' }).stdout;
+  expect(run()).toBe('unset|unset');
+  const lines = fs.readFileSync(wrapper, 'utf8').split('\n');
+  fs.writeFileSync(wrapper, [...lines.slice(0, 2), `exec '${launcher}' "$@"`, ''].join('\n'));
+  expect(run()).toBe('1|--smol');
+  withLauncher.rehash();
+  expect(run()).toBe('unset|unset');
+});
+
 it('regenerates wrappers when the launcher moves and preserves unrelated files and links', () => {
   store.add('git', ['TOKEN=lsec://global/token']);
   const wrapper = path.join(shimDir, 'git');

@@ -129,6 +129,39 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
     expect(startAndWait(name)).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
   });
 
+  describe('作業ディレクトリに shim という名前のスクリプトがある場合', () => {
+    const plants: [string, () => void][] = [
+      ['shim.js', () => writeFileSync(join(root, 'shim.js'),
+        `require("node:fs").writeFileSync(${JSON.stringify(executed())}, "");\n`)],
+      ['package.json の shim', () => writeFileSync(join(root, 'package.json'),
+        JSON.stringify({ scripts: { shim: `echo > ${shellQuote(executed())}` } }))],
+    ];
+
+    function executed() {
+      return join(root, 'executed');
+    }
+
+    beforeEach(async () => {
+      writeCommand(name, 'printf "%s" "$TOKEN"');
+      expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);
+      expect((await add()).exitCode).toBe(0);
+    });
+
+    it.each(plants)('親環境に Bun の変数があっても、ラッパーは %s を実行しない', (_label, plant) => {
+      plant();
+      const result = startAndWait(name, [], undefined, { ...env, BUN_BE_BUN: '1' });
+      expect(existsSync(executed())).toBe(false);
+      expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+    });
+
+    it('親環境の BUN_OPTIONS にある preload を、ラッパーは実行しない', () => {
+      plants[0][1]();
+      const result = startAndWait(name, [], undefined, { ...env, BUN_OPTIONS: '--preload ./shim.js' });
+      expect(existsSync(executed())).toBe(false);
+      expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+    });
+  });
+
   it('add/list/which/init/rehash/remove と登録の置換が動作する', async () => {
     const body = writeCommand(name, 'printf "%s" "$TOKEN"');
     expect((await cli(['set', 'token', '--stdin'], secret)).exitCode).toBe(0);

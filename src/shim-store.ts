@@ -192,7 +192,7 @@ export class ShimStore {
     let tempExists = true;
     try {
       try {
-        fs.writeFileSync(fd, `${marker}exec ${command} "$@"\n`);
+        fs.writeFileSync(fd, `${marker}unset BUN_BE_BUN BUN_OPTIONS\nexec ${command} "$@"\n`);
         fs.fchmodSync(fd, 0o755);
       } finally {
         fs.closeSync(fd);

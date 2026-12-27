@@ -31,7 +31,8 @@ function enter(directory: string) {
 
 function write(directory: string, content: unknown): string {
   const file = path.join(directory, '.lsec.json');
-  fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+  const raw = typeof content === 'string' || Buffer.isBuffer(content);
+  fs.writeFileSync(file, raw ? content : JSON.stringify(content));
   return file;
 }
 
@@ -146,6 +147,16 @@ describe('validation', () => {
       expect(failure()).toBe(`Cannot use project config ${JSON.stringify(file)}: it is not valid JSON.`);
     },
   );
+
+  it('rejects a reference containing invalid UTF-8 instead of replacing the bytes', () => {
+    const file = write(project, Buffer.from('{"env":{"TOKEN":"lsec://work/private-\xff"}}', 'latin1'));
+    expect(failure()).toBe(`Cannot use project config ${JSON.stringify(file)}: it is not valid JSON.`);
+  });
+
+  it('accepts a reference containing characters outside ASCII', () => {
+    write(project, { env: { TOKEN: 'lsec://仕事/トークン' } });
+    expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: 'lsec://仕事/トークン' }]);
+  });
 
   it.each([
     'null', '[]', '"private-value"', '{}', '{"env":null}', '{"env":[]}', '{"env":"private-value"}',

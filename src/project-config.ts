@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { EnvFileEntry } from './env-file.js';
@@ -54,25 +55,24 @@ function isAbsent(file: string): boolean {
   }
 }
 
-function readConfig(file: string, fd: number): string {
-  let regular: boolean;
-  let content = '';
+function readConfig(file: string, fd: number): Buffer {
+  let content: Buffer | undefined;
   try {
-    regular = fs.fstatSync(fd).isFile();
-    if (regular) content = fs.readFileSync(fd, 'utf8');
+    if (fs.fstatSync(fd).isFile()) content = fs.readFileSync(fd);
   } catch {
     throw invalid(file, UNREADABLE);
   } finally {
     fs.closeSync(fd);
   }
-  if (!regular) throw invalid(file, 'it is not a regular file');
+  if (!content) throw invalid(file, 'it is not a regular file');
   return content;
 }
 
-function parseConfig(file: string, content: string): EnvFileEntry[] {
+function parseConfig(file: string, content: Buffer): EnvFileEntry[] {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
+    if (!isUtf8(content)) throw new Error();
+    parsed = JSON.parse(content.toString('utf8'));
   } catch {
     throw invalid(file, 'it is not valid JSON');
   }

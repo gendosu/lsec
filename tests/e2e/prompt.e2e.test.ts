@@ -5,14 +5,26 @@ import { cleanupTmpConfigDir, createTmpConfigDir, runCli, runCliInPty } from './
 
 const hiddenQuestion = 'Enter secret value (input is hidden): ';
 const secret = 'pty-sensitive-dummy';
+const pasteStart = '\x1b[200~';
+const pasteEnd = '\x1b[201~';
+const enablePaste = '\x1b[?2004h';
+const disablePaste = '\x1b[?2004l';
 let configDir: string;
 
 beforeEach(() => { configDir = createTmpConfigDir(); });
 afterEach(() => { cleanupTmpConfigDir(configDir); });
 
-async function prompt(args: string[], question: string, input: string) {
+async function prompt(args: string[], question: string, input: string | string[]) {
   const result = await runCliInPty(args, configDir, question, input);
   expect(result.terminalRestored).toBe(true);
+  if (question === hiddenQuestion) {
+    expect(result.stdout.indexOf(enablePaste)).toBeGreaterThanOrEqual(0);
+    expect(result.stdout.indexOf(enablePaste)).toBeLessThan(result.stdout.indexOf(question));
+    expect(result.stdout).toContain(disablePaste);
+  } else {
+    expect(result.stdout).not.toContain(enablePaste);
+    expect(result.stdout).not.toContain(disablePaste);
+  }
   return result;
 }
 
@@ -31,6 +43,58 @@ const interruptions = [
 ] as const;
 
 describe('interactive set (PTY)', () => {
+  it.each([
+    ['bracketed CR', [pasteStart + secret + '\rsecond-line' + pasteEnd]],
+    ['bracketed CRLF and split markers', ['\x1b[20', '0~' + secret + '\r', '\nsecond-line\x1b[', '201~']],
+    ['unbracketed LF', [secret + '\n', 'second-line']],
+    ['unbracketed second newline', [secret + '\r', '\n', '\r']],
+    ['bracketed >4KB', [pasteStart + secret + '\n', ...Array(8).fill('second-line\n'.repeat(100)), pasteEnd]],
+    ['unbracketed >4KB', [secret + '\n', ...Array(8).fill('second-line\n'.repeat(100))]],
+  ] as const)('rejects %s multiline paste, drains input, and preserves the existing store', async (_label, chunks) => {
+    await seed();
+    const before = snapshot();
+    const result = await runCliInPty(['set', 'token', '--ns', 'work'], configDir, hiddenQuestion, [...chunks]);
+    expect(result.parentInputBytes).toBe(0);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('No value was saved');
+    expect(result.stderr).toContain('lsec set <key> --stdin < file');
+    expect(result.stdout + result.stderr).not.toMatch(/pty-sensitive-dummy|second-line|Secret .* saved/);
+    expect(result.stdout).toContain(disablePaste);
+    expect(result.terminalRestored).toBe(true);
+    expect(snapshot()).toEqual(before);
+  });
+
+  it.each(['\r', '\n', '\r\n'])('saves a bracketed paste with one trailing %j', async (newline) => {
+    const result = await prompt(['set', 'token'], hiddenQuestion, [pasteStart + secret + newline, pasteEnd]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout + result.stderr).not.toContain(secret);
+    expect((await runCli(['get', 'token'], configDir)).stdout).toBe(secret);
+  });
+
+  it('saves a single-line paste after Enter', async () => {
+    const result = await prompt(['set', 'token'], hiddenQuestion, [pasteStart + secret + pasteEnd, '\r']);
+    expect(result.exitCode).toBe(0);
+    expect((await runCli(['get', 'token'], configDir)).stdout).toBe(secret);
+  });
+
+  it('saves an unbracketed line when its trailing CRLF spans chunks', async () => {
+    const result = await prompt(['set', 'token'], hiddenQuestion, [secret + '\r', '\n']);
+    expect(result.exitCode).toBe(0);
+    expect(result.parentInputBytes).toBe(0);
+    expect((await runCli(['get', 'token'], configDir)).stdout).toBe(secret);
+  });
+
+  it('rejects a multiline paste into a fresh store', async () => {
+    const result = await prompt(['set', 'token'], hiddenQuestion, pasteStart + secret + '\nsecond-line' + pasteEnd);
+    expect(result.exitCode).toBe(1);
+    expect(snapshot()).toEqual([]);
+  });
+
+  it('rejects an unterminated bracketed paste without hanging or saving', async () => {
+    const result = await prompt(['set', 'token'], hiddenQuestion, pasteStart + secret + '\n');
+    expect(result.exitCode).toBe(1);
+    expect(snapshot()).toEqual([]);
+  });
   it.each(interruptions)('%s fails without creating a store', async (_label, input, code) => {
     const result = await prompt(['set', 'token'], hiddenQuestion, input);
     expect(result.exitCode).toBe(code);

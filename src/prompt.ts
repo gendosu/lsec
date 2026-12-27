@@ -7,11 +7,19 @@
 import * as readline from 'node:readline';
 import { PassThrough, type Readable, type Writable } from 'node:stream';
 
+const INPUT_IDLE_MS = 50;
+const PASTE_IDLE_MS = 1000;
+const ENABLE_PASTE = '\x1b[?2004h';
+const DISABLE_PASTE = '\x1b[?2004l';
+const PASTE_START = '\x1b[200~';
+const PASTE_END = '\x1b[201~';
+
 /** Internal CLI error; never includes the input or an underlying I/O message. */
 export class PromptError extends Error {
-  constructor(readonly reason: 'SIGINT' | 'EOF' | 'IO') {
+  constructor(readonly reason: 'SIGINT' | 'EOF' | 'IO' | 'MULTILINE') {
     super(reason === 'SIGINT' ? 'Interactive prompt interrupted.'
       : reason === 'EOF' ? 'Interactive input ended before an answer was submitted.'
+      : reason === 'MULTILINE' ? 'Interactive input contains multiple lines. No value was saved. Use lsec set <key> --stdin < file.'
       : 'Interactive prompt failed.');
     this.name = 'PromptError';
   }
@@ -28,6 +36,15 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     let rl: readline.Interface | undefined;
     let settled = false;
     let answered = false;
+    let finalizing = false;
+    let hiddenAnswer: string | undefined;
+    let pasteEnabled = false;
+    let inPaste = false;
+    let sawNewline = false;
+    let afterCR = false;
+    let multiline = false;
+    let markerPrefix = '';
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingOutput = 0;
     let outputFailed = false;
     let outputErrorSeen = false;
@@ -68,6 +85,8 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     function finish(error?: PromptError, answer?: string): void {
       if (settled) return;
       settled = true;
+      clearTimeout(idleTimer);
+      disablePaste();
       try {
         rl?.close();
       } catch {
@@ -84,6 +103,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         input.removeListener('end', onEnd);
         input.removeListener('close', onEnd);
         input.removeListener('error', onError);
+        input.removeListener('data', onHiddenData);
         releaseOutputErrorListener();
         output.removeListener('finish', onError);
         output.removeListener('resize', onResize);
@@ -98,13 +118,61 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
     }
 
     function onEnd(): void {
-      if (!answered) finish(new PromptError('EOF'));
+      if (hidden && !finalizing) completeHidden();
+      else if (!answered) finish(new PromptError('EOF'));
     }
     function onInterrupt(): void {
       if (!answered) finish(new PromptError('SIGINT'));
     }
     function onError(): void {
       finish(new PromptError('IO'));
+    }
+    function disablePaste(): void {
+      if (!pasteEnabled) return;
+      pasteEnabled = false;
+      writeOutput(DISABLE_PASTE);
+    }
+    function completeHidden(): void {
+      if (settled || finalizing) return;
+      finalizing = true;
+      if (multiline || (sawNewline && markerPrefix)) {
+        finish(new PromptError('MULTILINE'));
+      } else if (inPaste || hiddenAnswer === undefined) {
+        finish(new PromptError('EOF'));
+      } else {
+        const answer = hiddenAnswer;
+        disablePaste();
+        if (!settled) writeOutput('\n', () => finish(undefined, answer));
+      }
+    }
+    function onHiddenData(chunk: Buffer | string): void {
+      if (settled || finalizing) return;
+      const bytes = markerPrefix + chunk.toString();
+      const escape = bytes.lastIndexOf('\x1b');
+      markerPrefix = escape < 0 ? '' : bytes.slice(escape);
+      if (markerPrefix.length >= PASTE_END.length ||
+          (!PASTE_START.startsWith(markerPrefix) && !PASTE_END.startsWith(markerPrefix))) {
+        markerPrefix = '';
+      }
+      // Readline emits an answer at the first break. The terminal bytes still
+      // determine whether it was a trailing break or the start of another line.
+      for (const [token] of bytes.slice(0, bytes.length - markerPrefix.length).matchAll(/\x1b\[20[01]~|[\r\n]|[^\x1b\r\n]+|\x1b/g)) {
+        if (token === PASTE_START) {
+          inPaste = true;
+          multiline ||= sawNewline;
+        } else if (token === PASTE_END && inPaste) {
+          inPaste = false;
+        } else if (sawNewline && !(afterCR && token === '\n')) {
+          multiline = true;
+        } else if (token === '\r' || token === '\n') {
+          sawNewline = true;
+        }
+        afterCR = token === '\r';
+      }
+      clearTimeout(idleTimer);
+      if (inPaste || sawNewline) {
+        idleTimer = setTimeout(completeHidden, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);
+      }
     }
     function releaseOutputErrorListener(): void {
       // Cancellation can finish before an earlier write fails. Keep the error
@@ -163,13 +231,27 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
         rlAny._writeToOutput = (str) => {
           if (str.startsWith(question)) display.write(question);
         };
+        input.prependListener('data', onHiddenData);
+        pasteEnabled = true;
+        writeOutput(ENABLE_PASTE);
       }
+      if (settled) return;
       rl.question(question, (answer) => {
         if (settled || answered) return;
         answered = true;
-        // A barrier after the question/echo detects pending output failures
-        // before accepting the answer, including a hidden prompt's newline.
-        writeOutput(hidden ? '\n' : '', () => finish(undefined, answer));
+        if (hidden) {
+          hiddenAnswer = answer;
+          // Keep consuming bytes without letting pasted control keys close
+          // readline or edit the submitted answer while we drain the input.
+          for (const { event, added } of tracked) {
+            if (event === 'keypress') {
+              for (const listener of added) input.removeListener(event, listener as (...args: unknown[]) => void);
+            }
+          }
+        } else {
+          // Wait for pending question and echo writes before accepting.
+          writeOutput('', () => finish(undefined, answer));
+        }
       });
     } catch {
       onError();

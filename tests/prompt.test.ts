@@ -18,7 +18,7 @@ function renderVisible(bytes: string): string {
   let col = 0;
   let i = 0;
   while (i < bytes.length) {
-    const csi = /^\u001b\[([0-9;]*)([A-Za-z])/.exec(bytes.slice(i));
+    const csi = /^\u001b\[(\??[0-9;]*)([A-Za-z])/.exec(bytes.slice(i));
     if (csi) {
       const [seq, param, cmd] = csi;
       if (cmd === 'G') {
@@ -47,6 +47,65 @@ function renderVisible(bytes: string): string {
 }
 
 describe('promptHiddenPassword', () => {
+  const enablePaste = '\x1b[?2004h';
+  const disablePaste = '\x1b[?2004l';
+
+  it.each([
+    ['success', (input: PassThrough, _output: PassThrough) => input.write('token\n'), 'token'],
+    ['multiline', (input: PassThrough, _output: PassThrough) => input.write('token\nother'), 'MULTILINE'],
+    ['Ctrl-C', (input: PassThrough, _output: PassThrough) => input.write('\x03'), 'SIGINT'],
+    ['Ctrl-D', (input: PassThrough, _output: PassThrough) => input.write('\x04'), 'EOF'],
+    ['end of input', (input: PassThrough, _output: PassThrough) => input.end(), 'EOF'],
+    ['input error', (input: PassThrough, _output: PassThrough) => input.destroy(new Error('sensitive-dummy')), 'IO'],
+    ['output error', (_input: PassThrough, output: PassThrough) => output.emit('error', new Error('sensitive-dummy')), 'IO'],
+  ] as const)('disables bracketed paste after %s', async (kind, interrupt, expected) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let bytes = '';
+    output.on('data', (chunk) => { bytes += chunk.toString(); });
+    const result = promptHiddenPassword('Question? ', input, output);
+    interrupt(input, output);
+    if (kind === 'success') await expect(result).resolves.toBe(expected);
+    else await expect(result).rejects.toMatchObject({ reason: expected });
+    expect(bytes).toContain(enablePaste);
+    expect(bytes.split(disablePaste)).toHaveLength(2);
+    expect(bytes.indexOf(disablePaste)).toBeGreaterThan(bytes.indexOf(enablePaste));
+    expect(bytes).not.toMatch(/token|other|sensitive-dummy/);
+  });
+
+  it('waits for a split paste-end after a gap longer than the unbracketed drain window', async () => {
+    vi.useFakeTimers();
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let bytes = '';
+    output.on('data', (chunk) => { bytes += chunk.toString(); });
+    try {
+      const result = promptHiddenPassword('Question? ', input, output);
+      const check = expect(result).rejects.toMatchObject({ reason: 'MULTILINE' });
+      input.write('\x1b[200~token\r');
+      await vi.advanceTimersByTimeAsync(150);
+      input.write('\nother\x1b[20');
+      await vi.advanceTimersByTimeAsync(150);
+      expect(bytes).not.toContain(disablePaste);
+      input.write('1~');
+      await vi.advanceTimersByTimeAsync(150);
+      await check;
+      expect(bytes).toContain(disablePaste);
+    } finally {
+      input.destroy();
+      output.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects raw input after Enter even if readline would treat it as an escape sequence', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, output);
+    input.write('token\n\x1b');
+    await expect(result).rejects.toMatchObject({ reason: 'MULTILINE' });
+  });
+
   it('leaves the question visible on screen (readline line-refresh must not erase it)', async () => {
     const input = new PassThrough();
     const output = new PassThrough();
@@ -273,15 +332,19 @@ describe.each([
   it('handles input failure followed by a delayed failure of the final answer output', async () => {
     const { input } = streams();
     let failFinalWrite: (error: Error) => void;
+    let finalWriteStarted: () => void;
+    const finalWrite = new Promise<void>((resolve) => { finalWriteStarted = resolve; });
     const output = new Writable({
       write(chunk, _encoding, callback) {
-        if (chunk.toString() === (_name === 'hidden' ? '\n' : '')) failFinalWrite = callback;
-        else callback();
+        if (chunk.toString() === (_name === 'hidden' ? '\n' : '')) {
+          failFinalWrite = callback;
+          finalWriteStarted();
+        } else callback();
       },
     });
     const result = within(prompt('Question? ', input, output));
     input.write('yes\n');
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await finalWrite;
     expect(failFinalWrite!).toBeTypeOf('function');
     input.emit('error', new Error('sensitive-input-dummy'));
     await expect(result).rejects.toMatchObject({ exitCode: 1, message: 'Interactive prompt failed.' });

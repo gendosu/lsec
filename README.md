@@ -596,6 +596,11 @@ global:
 
 lsec does not ask for confirmation before using a `.lsec.json`. If you use `lsec run` or a shim inside an untrusted repository, its `.lsec.json` can pass **any secret in your store** to the command under a variable name of its choice (for shims, only registered variables). Check the file with `lsec list` before running commands there.
 
+Two precautions do not cover every case:
+
+- **Disabling install scripts is not enough.** A configuration file that expands environment variables, such as an `.npmrc` containing `${VAR}`, can send a secret to another server without running any code from the repository. This works even with `pnpm install --ignore-scripts`.
+- **`lsec list` shows only the file used in the current directory.** It does not reveal `.lsec.json` files in subdirectories, or in another repository that a command enters before it calls `lsec run` or a shim.
+
 The search continues to the root, so files in parent directories that other users can write to, such as `/tmp`, are used as well.
 
 ## The `LOCAL_SECRET_CONFIG_DIR` environment variable

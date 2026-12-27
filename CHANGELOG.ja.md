@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### セキュリティ
+
+- 単一バイナリ版で、Bun ランタイムを制御する環境変数により、作業ディレクトリのファイルがコードとして実行されうる問題を修正した。信頼できないリポジトリの `.lsec.json` から、この変数を設定できた。ラッパー、シェルの初期化ブロック、`lsec run` と shim の子プロセスに、`BUN_BE_BUN` と `BUN_OPTIONS` を引き継がないようにした。Node.js 用ライブラリと Node.js 上で動かす CLI には影響しない。
+
+  **バイナリを更新しても、生成済みのファイルは更新されない。** 更新後に次の両方を行うこと。
+
+  1. `lsec shim rehash` を実行し、ラッパーを作り直す。
+  2. インストーラーでシェルを設定した場合は、`${ZDOTDIR:-$HOME}/.zshrc` または `~/.bashrc` の `# >>> lsec initialize >>>` から `# <<< lsec initialize <<<` までのブロックを削除し、インストーラーを再実行してから、新しいシェルを開く。以前 `LSEC_INSTALL_DIR` を指定した場合は、同じ値を指定する。インストーラーは既存のブロックを書き換えないため、削除せずに再実行しても更新されない。
+
+### 変更
+
+- **破壊的変更:** `.lsec.json` と `lsec shim add` で、`PATH` に加えて、プログラムの実行環境を変える変数名を拒否するようにした。対象は `HOME`、`ENV`、`BASH_ENV`、`ZDOTDIR`、`SHELLOPTS`、`NODE_OPTIONS`、`NODE_PATH`、`ELECTRON_RUN_AS_NODE`、`LOCAL_SECRET_CONFIG_DIR` と、`BUN_`、`LD_`、`DYLD_`、`XDG_`、`GIT_` で始まる名前。`.lsec.json` にこれらがあると、`lsec run` と shim はコマンドを起動せずに終了値 1 で終了するため、削除するか名前を変えること。`GIT_TOKEN` のようなトークン名も対象になる。`GITHUB_TOKEN` と `NODE_AUTH_TOKEN` は引き続き使える。これらの名前で登録済みの shim は、そのまま動く。
+- `lsec run` と shim は、利用者が自分で設定した場合も含めて、`BUN_BE_BUN` と `BUN_OPTIONS` をコマンドに渡さないようにした。
+
 ## [0.9.0] - 2026-12-27
 
 ### 追加

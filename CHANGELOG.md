@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Fixed a problem in the standalone binary where environment variables that control the Bun runtime could make files in the working directory run as code. A `.lsec.json` in an untrusted repository could set these variables. Wrappers, the shell initialization block, and the child processes of `lsec run` and shims no longer pass on `BUN_BE_BUN` and `BUN_OPTIONS`. The Node.js library and Node.js CLI are unaffected.
+
+  **Updating the binary does not update files that were already generated.** After updating, do both of the following:
+
+  1. Run `lsec shim rehash` to regenerate the wrappers.
+  2. If the installer configured your shell, delete the block from `# >>> lsec initialize >>>` to `# <<< lsec initialize <<<` in `${ZDOTDIR:-$HOME}/.zshrc` or `~/.bashrc`, run the installer again, and open a new shell. If you set `LSEC_INSTALL_DIR` before, set it to the same value. The installer leaves an existing block unchanged, so running it without deleting the block is not enough.
+
+### Changed
+
+- **Breaking:** `.lsec.json` and `lsec shim add` now reject variable names that change how programs run, not only `PATH`: `HOME`, `ENV`, `BASH_ENV`, `ZDOTDIR`, `SHELLOPTS`, `NODE_OPTIONS`, `NODE_PATH`, `ELECTRON_RUN_AS_NODE`, `LOCAL_SECRET_CONFIG_DIR`, and names starting with `BUN_`, `LD_`, `DYLD_`, `XDG_` or `GIT_`. If a `.lsec.json` contains one of them, `lsec run` and shims exit with 1 without starting the command, so remove or rename it. This includes token names such as `GIT_TOKEN`; `GITHUB_TOKEN` and `NODE_AUTH_TOKEN` are still allowed. Shims that are already registered with these names keep working.
+- `lsec run` and shims no longer pass `BUN_BE_BUN` and `BUN_OPTIONS` to the command, even if you set them yourself.
+
 ## [0.9.0] - 2026-12-27
 
 ### Added

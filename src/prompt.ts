@@ -212,7 +212,7 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
       // Readline could close or suspend on a later control key, leaving the rest to the shell.
       if (multiline || pasteInterrupt) detachKeypress();
       clearTimeout(idleTimer);
-      if (drainPending()) {
+      if (drainPending() || outputFailed) {
         idleTimer = setTimeout(onInputIdle, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);
       }
     }

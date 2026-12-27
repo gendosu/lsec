@@ -147,9 +147,12 @@ describe('interactive set (PTY)', () => {
     },
   );
 
-  it.skipIf(process.env.LSEC_E2E_CLI)('drains a paste when the stdout pipe breaks partway through it', async () => {
+  it.skipIf(process.env.LSEC_E2E_CLI).each([
+    ['multiline', '\nsecond-line\n'],
+    ['single-line', 'end'],
+  ])('drains a %s paste when the stdout pipe breaks partway through it', async (_label, rest) => {
     // Moving the cursor makes readline write to the broken pipe.
-    const chunks = [pasteStart, secret + '\x1b[D', 'more', '\nsecond-line\n', pasteEnd];
+    const chunks = [pasteStart, secret + '\x1b[D', 'more', rest, pasteEnd];
     const result = await runCliInPty(['set', 'token'], configDir, hiddenQuestion, chunks, undefined, 'after-first-input');
     expect(result.parentInputBytes).toBe(0);
     expect(result.exitCode).toBe(1);

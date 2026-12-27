@@ -154,9 +154,9 @@ describe('promptHiddenPassword', () => {
   });
 
   it.each([
-    ['drains the paste', '0~token\nother\x1b[201~'],
-    ['gives up without more input', ''],
-  ])('%s when output fails inside a split paste-start marker', async (_label, rest) => {
+    ['drains the paste', ['0~token', '\nother', '\x1b[201~']],
+    ['gives up without more input', []],
+  ])('%s when output fails inside a split paste-start marker', async (_label, chunks) => {
     const input = new PassThrough();
     const output = new PassThrough();
     let settled = false;
@@ -167,7 +167,11 @@ describe('promptHiddenPassword', () => {
     output.emit('error', new Error('sensitive-dummy'));
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(settled).toBe(false);
-    if (rest) input.write(rest);
+    for (const chunk of chunks) {
+      expect(settled).toBe(false);
+      input.write(chunk);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     await check;
   });
 

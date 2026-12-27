@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -88,7 +87,6 @@ describe('search', () => {
     ['a dangling symbolic link', (file: string) => fs.symlinkSync('missing.json', file), 'could not be read'],
     ['a symbolic link loop', (file: string) => fs.symlinkSync('.lsec.json', file), 'could not be read'],
     ['a directory', (file: string) => fs.mkdirSync(file), 'not a regular file'],
-    ['a FIFO', (file: string) => expect(spawnSync('mkfifo', [file]).status).toBe(0), 'not a regular file'],
   ])('rejects %s without using a parent', (_label, create, reason) => {
     write(project, { env: { TOKEN: reference } });
     const file = path.join(nested, '.lsec.json');

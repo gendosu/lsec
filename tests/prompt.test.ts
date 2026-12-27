@@ -87,7 +87,7 @@ describe('promptHiddenPassword', () => {
   it.each([
     ['Ctrl-C', '\x03', 'SIGINT'],
     ['multiline rejection', 'token\nother', 'MULTILINE'],
-  ] as const)('handles two delayed output errors after %s', async (_label, keys, reason) => {
+  ] as const)('handles repeated delayed output errors after %s', async (_label, keys, reason) => {
     const input = new PassThrough();
     const output = new Writable();
     const failWrites: Array<() => void> = [];
@@ -108,7 +108,8 @@ describe('promptHiddenPassword', () => {
     const result = promptHiddenPassword('Question? ', input, output);
     input.write(keys);
     await expect(result).rejects.toMatchObject({ reason });
-    expect(failWrites).toHaveLength(2);
+    // The number of cursor-control writes differs between Node.js versions.
+    expect(failWrites.length).toBeGreaterThanOrEqual(2);
     for (const failWrite of failWrites) expect(failWrite).not.toThrow();
     expect(output.listenerCount('error')).toBe(0);
     expect(output.listenerCount('close')).toBe(0);

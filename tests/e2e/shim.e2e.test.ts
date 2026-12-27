@@ -163,6 +163,22 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
       expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
     });
 
+    it('run --dotenv で指定した Bun の変数を子に渡さず、ほかの変数は渡す', async () => {
+      writeFileSync(join(root, 'bun.env'), 'BUN_BE_BUN=1\nBUN_OPTIONS=--smol\nBUN_OTHER=kept\n');
+      const print = 'printf "%s|%s|%s" "${BUN_BE_BUN-unset}" "${BUN_OPTIONS-unset}" "$BUN_OTHER"';
+      expect(await cli(['run', '--dotenv', join(root, 'bun.env'), '--', '/bin/sh', '-c', print]))
+        .toEqual({ exitCode: 0, stdout: 'unset|unset|kept', stderr: '' });
+    });
+
+    it.each(plants)('run --dotenv の子がラッパーを介さずに lsec を呼んでも %s を実行しない', async (_label, plant) => {
+      plant();
+      writeFileSync(join(root, 'bun.env'), 'BUN_BE_BUN=1\n');
+      const args = ['run', '--dotenv', join(root, 'bun.env'), '--', ...cliCommand(), 'shim', 'exec', name];
+      const result = await runCli(args, configDir, undefined, env, root);
+      expect(existsSync(executed())).toBe(false);
+      expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
+    });
+
     describe.each(['bash', 'zsh'])('install.sh が %s に書いた初期化ブロック', (shell) => {
       const shellPath = `/bin/${shell}`;
       const print = 'printf "%s|%s|%s" "${BUN_BE_BUN-unset}" "${BUN_OPTIONS-unset}" "$PATH"';

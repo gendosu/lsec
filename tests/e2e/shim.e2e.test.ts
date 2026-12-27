@@ -179,6 +179,19 @@ describe.skipIf(process.platform === 'win32')('shim (e2e)', () => {
       expect(result).toEqual({ exitCode: 0, stdout: secret, stderr: '' });
     });
 
+    describe.each(['BUN_BE_BUN', 'BUN_OPTIONS'])('.lsec.json に %s がある場合', (variable) => {
+      it.each(plants)('run はコマンドを起動せず、%s も実行しない', async (_label, plant) => {
+        plant();
+        expect((await cli(['set', 'token', '--stdin'], '--preload ./shim.js')).exitCode).toBe(0);
+        writeFileSync(join(root, '.lsec.json'), JSON.stringify({ env: { [variable]: reference } }));
+        const result = await runCli(['run', '--', name], configDir, undefined, env, root);
+        expect(existsSync(executed())).toBe(false);
+        expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+        expect(result.stderr).toContain('.lsec.json');
+        expect(result.stderr).not.toContain(reference);
+      });
+    });
+
     describe.each(['bash', 'zsh'])('install.sh が %s に書いた初期化ブロック', (shell) => {
       const shellPath = `/bin/${shell}`;
       const print = 'printf "%s|%s|%s" "${BUN_BE_BUN-unset}" "${BUN_OPTIONS-unset}" "$PATH"';

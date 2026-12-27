@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { EnvFileEntry } from './env-file.js';
-import { isRecord, validateAssignment } from './shim-store.js';
+import { isRecord, RUNTIME_NAME_HINT, validateAssignment } from './shim-store.js';
 
 const FILE_NAME = '.lsec.json';
 const READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
@@ -90,8 +90,9 @@ function parseConfig(file: string, content: Buffer): EnvFileEntry[] {
       return { key, value };
     });
   } catch {
-    throw invalid(file, 'every "env" entry must map a variable name other than PATH ' +
-      'to an lsec://namespace/key reference without control characters');
+    throw invalid(file, 'every "env" entry must map a variable name ' +
+      'to an lsec://namespace/key reference without control characters, ' +
+      `and the name must not be ${RUNTIME_NAME_HINT}`);
   }
 }
 

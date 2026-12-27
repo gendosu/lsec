@@ -50,7 +50,45 @@ it.each([
   expect(fs.existsSync(shimDir)).toBe(false);
 });
 
-it.each(['{invalid-secret', 'null', '{"git":{"TOKEN":"private-value"}}', '{"../git":{"TOKEN":"lsec://global/token"}}'])(
+const reservedNames = [
+  'BUN_BE_BUN', 'BUN_OPTIONS', 'BUN_', 'NODE_OPTIONS', 'NODE_PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH',
+  'DYLD_INSERT_LIBRARIES', 'LOCAL_SECRET_CONFIG_DIR', 'HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME',
+  'GIT_SSH_COMMAND', 'GIT_CONFIG_COUNT', 'BASH_ENV', 'ENV', 'ZDOTDIR', 'SHELLOPTS', 'ELECTRON_RUN_AS_NODE',
+];
+
+it.each(['PATH', ...reservedNames])('rejects %s in a new definition without writing files', (name) => {
+  expect(() => store.add('git', ['TOKEN=lsec://global/token', `${name}=lsec://private-namespace/private-key`])).toThrow(
+    'Invalid shim environment assignment. Expected NAME=lsec://namespace/key, ' +
+      'where NAME is not PATH or another variable that changes how programs run, such as HOME, NODE_OPTIONS or GIT_*.',
+  );
+  expect(fs.existsSync(definitions)).toBe(false);
+  expect(fs.existsSync(shimDir)).toBe(false);
+});
+
+it.each([
+  'GITHUB_TOKEN', 'GH_TOKEN', 'GITLAB_TOKEN', 'NODE_AUTH_TOKEN', 'NODE_ENV', 'BUNDLE_TOKEN', 'MY_GIT_TOKEN', 'LDAP_PASSWORD',
+  'HOMEBREW_GITHUB_API_TOKEN', 'APP_ENV', 'ENVIRONMENT', 'MY_PATH', 'PATH_TOKEN', '__proto__',
+])('accepts %s, which only resembles a rejected name', (name) => {
+  store.add('git', [`${name}=lsec://global/token`]);
+  expect(Object.keys(store.list().git)).toEqual([name]);
+});
+
+it('keeps existing definitions usable when they contain names rejected for new ones', () => {
+  const reference = 'lsec://global/token';
+  const legacy = Object.fromEntries(reservedNames.map((name) => [name, reference]));
+  fs.mkdirSync(configDir);
+  fs.writeFileSync(definitions, JSON.stringify({ legacy, git: { TOKEN: reference } }));
+  expect(store.list()).toEqual({ legacy, git: { TOKEN: reference } });
+  store.rehash();
+  expect(fs.readdirSync(shimDir).sort()).toEqual(['git', 'legacy']);
+  store.add('gh', [`TOKEN=${reference}`]);
+  expect(store.list().legacy).toEqual(legacy);
+  store.remove('legacy');
+  expect(Object.keys(store.list()).sort()).toEqual(['gh', 'git']);
+  expect(fs.readdirSync(shimDir).sort()).toEqual(['gh', 'git']);
+});
+
+it.each(['{invalid-secret', 'null', '{"git":{"TOKEN":"private-value"}}', '{"git":{"PATH":"lsec://global/token"}}', '{"../git":{"TOKEN":"lsec://global/token"}}'])(
   'fails closed on corrupt definitions without changing them (%s)', (raw) => {
     fs.mkdirSync(configDir);
     fs.writeFileSync(definitions, raw);

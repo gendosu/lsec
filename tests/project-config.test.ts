@@ -232,6 +232,17 @@ describe('validation', () => {
 
   it.each([
     ['PATH', reference],
+    ['BUN_BE_BUN', reference],
+    ['BUN_OPTIONS', reference],
+    ['NODE_OPTIONS', reference],
+    ['LD_PRELOAD', reference],
+    ['DYLD_INSERT_LIBRARIES', reference],
+    ['LOCAL_SECRET_CONFIG_DIR', reference],
+    ['HOME', reference],
+    ['XDG_DATA_HOME', reference],
+    ['GIT_SSH_COMMAND', reference],
+    ['BASH_ENV', reference],
+    ['ENV', reference],
     ['BAD-private-value', reference],
     ['', reference],
     ['TOKEN', 'private-value'],
@@ -249,9 +260,15 @@ describe('validation', () => {
   ])('rejects the entry %j: %j anywhere in the file without repeating it', (key, value) => {
     const file = write(project, { env: { VALID: reference, [key]: value, LAST: reference } });
     expect(failure()).toBe(
-      `Cannot use project config ${JSON.stringify(file)}: every "env" entry must map a variable name other than PATH ` +
-        'to an lsec://namespace/key reference without control characters.',
+      `Cannot use project config ${JSON.stringify(file)}: every "env" entry must map a variable name ` +
+        'to an lsec://namespace/key reference without control characters, and the name must not be PATH ' +
+        'or another variable that changes how programs run, such as HOME, NODE_OPTIONS or GIT_*.',
     );
+  });
+
+  it('accepts token names that only resemble rejected names', () => {
+    write(project, { env: { GITHUB_TOKEN: reference, NODE_AUTH_TOKEN: reference } });
+    expect(loadProjectConfig()?.entries.map(({ key }) => key)).toEqual(['GITHUB_TOKEN', 'NODE_AUTH_TOKEN']);
   });
 
   it('escapes every control character of the path in errors', () => {

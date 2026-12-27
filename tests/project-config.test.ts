@@ -137,54 +137,50 @@ describe('search', () => {
 });
 
 describe('current directory moved during the search', () => {
-  const stopped = 'Cannot look for .lsec.json: the current directory is unavailable.';
-  let moved: string;
+  function isConfigIn(directory: string, target: unknown) {
+    return path.resolve(String(target)) === path.join(directory, '.lsec.json');
+  }
 
-  beforeEach(() => {
-    moved = path.join(project, 'moved');
+  function expectStopAfterMove(lookedUpIn: string, destination: string) {
     enter(nested);
-  });
-
-  function moveAfter(method: 'openSync' | 'lstatSync', count: number, destination: string) {
-    const original = fs[method] as (...args: unknown[]) => unknown;
-    let calls = 0;
-    vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
-      try {
+    for (const method of ['openSync', 'lstatSync', 'statSync'] as const) {
+      const original = fs[method] as (...args: unknown[]) => unknown;
+      vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+        if (fs.existsSync(nested) && isConfigIn(lookedUpIn, args[0])) fs.renameSync(nested, destination);
         return original(...args);
-      } finally {
-        if (++calls === count) fs.renameSync(nested, destination);
-      }
-    }) as never);
+      }) as never);
+    }
+    expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
+    expect(fs.existsSync(destination)).toBe(true);
   }
 
   it('stops even if it found a file', () => {
     write(nested, { env: { TOKEN: reference } });
-    moveAfter('openSync', 1, moved);
-    expect(failure()).toBe(stopped);
+    expectStopAfterMove(nested, path.join(project, 'moved'));
   });
 
   it('stops instead of skipping the file of a new parent', () => {
     write(root, { env: { TOKEN: reference } });
     write(project, { env: { TOKEN: 'lsec://nearer/token' } });
-    moveAfter('lstatSync', 2, moved);
-    expect(failure()).toBe(stopped);
+    expectStopAfterMove(project, path.join(project, 'moved'));
   });
 
   it('stops when it moved too deep for every parent to be searched', () => {
     write(project, { env: { TOKEN: reference } });
     const deep = path.join(project, ...nested.split(path.sep).fill('deep'));
     fs.mkdirSync(deep, { recursive: true });
-    moveAfter('openSync', 1, path.join(deep, 'app'));
-    expect(failure()).toBe(stopped);
+    expectStopAfterMove(path.dirname(nested), path.join(deep, 'app'));
   });
 
   it('never uses a directory that takes its path only while the file is opened', () => {
     write(nested, { env: { TOKEN: reference } });
+    const moved = path.join(project, 'moved');
     const replacement = path.join(project, 'replacement');
     fs.mkdirSync(replacement);
     write(replacement, { env: { TOKEN: 'lsec://replacement/token' } });
+    enter(nested);
     const open = fs.openSync;
-    vi.spyOn(fs, 'openSync').mockImplementationOnce((...args) => {
+    const openWhileReplaced = vi.fn((...args: Parameters<typeof open>) => {
       fs.renameSync(nested, moved);
       fs.renameSync(replacement, nested);
       try {
@@ -194,7 +190,10 @@ describe('current directory moved during the search', () => {
         fs.renameSync(moved, nested);
       }
     });
+    vi.spyOn(fs, 'openSync').mockImplementation((...args) =>
+      isConfigIn(nested, args[0]) ? openWhileReplaced(...args) : open(...args));
     expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: reference }]);
+    expect(openWhileReplaced).toHaveBeenCalled();
   });
 });
 

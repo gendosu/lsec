@@ -80,7 +80,7 @@ describe('promptHiddenPassword', () => {
     output.emit('error', new Error('sensitive-dummy'));
     await expect(result).rejects.toMatchObject({ reason: 'IO' });
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(write.mock.calls.map(([chunk]) => chunk.toString())).not.toContain(disablePaste);
+    expect(write.mock.calls.map(([chunk]) => chunk.toString()).join('')).not.toContain(disablePaste);
     expect(output.listenerCount('error')).toBe(0);
   });
 

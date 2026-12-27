@@ -205,14 +205,12 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
           sawNewline = true;
         } else if (inPaste && !pasteInterrupt) {
           const control = /[\x03\x04\x1a]/.exec(token);
-          if (control) {
-            // Readline would close or suspend here, leaving the rest of the paste to the shell.
-            pasteInterrupt = control[0] === '\x03' ? 'SIGINT' : 'EOF';
-            detachKeypress();
-          }
+          if (control) pasteInterrupt = control[0] === '\x03' ? 'SIGINT' : 'EOF';
         }
         afterCR = token === '\r';
       }
+      // Readline could close or suspend on a later control key, leaving the rest to the shell.
+      if (multiline || pasteInterrupt) detachKeypress();
       clearTimeout(idleTimer);
       if (drainPending()) {
         idleTimer = setTimeout(onInputIdle, inPaste ? PASTE_IDLE_MS : INPUT_IDLE_MS);

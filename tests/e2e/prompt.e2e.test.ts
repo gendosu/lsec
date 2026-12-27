@@ -112,6 +112,15 @@ describe('interactive set (PTY)', () => {
     expect(snapshot()).toEqual([]);
   });
 
+  it.each(['\x03', '\x1a'])('drains a bracketed paste containing Escape, Enter, and %j', async (key) => {
+    const chunks = [pasteStart + secret + '\x1b\r', key, 'second-line\n', pasteEnd];
+    const result = await prompt(['set', 'token'], hiddenQuestion, chunks);
+    expect(result.parentInputBytes).toBe(0);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('No value was saved');
+    expect(snapshot()).toEqual([]);
+  });
+
   it('rejects an unterminated bracketed paste without hanging or saving', async () => {
     const result = await prompt(['set', 'token'], hiddenQuestion, pasteStart + secret + '\n');
     expect(result.exitCode).toBe(1);

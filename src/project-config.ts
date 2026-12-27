@@ -37,11 +37,11 @@ function currentDirectory(): string {
   }
 }
 
-function openConfig(file: string): number | undefined {
+function openConfig(file: string, relative: string): number | undefined {
   try {
-    return fs.openSync(file, READ_FLAGS);
+    return fs.openSync(relative, READ_FLAGS);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && isAbsent(file)) return undefined;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && isAbsent(relative)) return undefined;
     throw invalid(file, UNREADABLE);
   }
 }
@@ -93,12 +93,15 @@ function parseConfig(file: string, content: Buffer): EnvFileEntry[] {
 
 export function loadProjectConfig(): ProjectConfig | undefined {
   let directory = currentDirectory();
+  // An absolute path would lead to another directory if this one were renamed during the search.
+  let relative = FILE_NAME;
   while (true) {
     const file = path.join(directory, FILE_NAME);
-    const fd = openConfig(file);
+    const fd = openConfig(file, relative);
     if (fd !== undefined) return { path: file, entries: parseConfig(file, readConfig(file, fd)) };
     const parent = path.dirname(directory);
     if (parent === directory) return undefined;
     directory = parent;
+    relative = `../${relative}`;
   }
 }

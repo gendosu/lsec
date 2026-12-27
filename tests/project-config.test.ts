@@ -5,6 +5,8 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectConfig } from '../src/project-config.js';
 
+vi.mock('node:fs', async (original) => ({ ...await original<typeof fs>() }));
+
 const reference = 'lsec://work/token';
 const initialDirectory = process.cwd();
 let root: string;
@@ -133,6 +135,41 @@ describe('search', () => {
     write(nested, { env: { TOKEN: reference } });
     vi.spyOn(process, 'cwd').mockReturnValue(nested);
     expect(failure()).toBe('Cannot look for .lsec.json: the current directory is unavailable.');
+  });
+});
+
+describe('current directory renamed after it is checked', () => {
+  function renameAfterCheck(replacement?: unknown) {
+    const stat = fs.statSync;
+    vi.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, options?: fs.StatSyncOptions) => {
+      const result = stat(target, options);
+      if (target === '.') {
+        fs.renameSync(nested, path.join(project, 'packages/moved'));
+        if (replacement) {
+          fs.mkdirSync(nested);
+          write(nested, replacement);
+        }
+      }
+      return result;
+    }) as typeof fs.statSync);
+  }
+
+  it.each([
+    ['missing', undefined],
+    ['another directory', { env: { TOKEN: 'lsec://replacement/token' } }],
+  ])('uses the file in the actual directory when the old path is %s', (_label, replacement) => {
+    write(project, { env: { TOKEN: 'lsec://parent/token' } });
+    write(nested, { env: { TOKEN: reference } });
+    enter(nested);
+    renameAfterCheck(replacement);
+    expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: reference }]);
+  });
+
+  it('continues with the actual parents', () => {
+    write(project, { env: { TOKEN: reference } });
+    enter(nested);
+    renameAfterCheck({ env: { TOKEN: 'lsec://replacement/token' } });
+    expect(loadProjectConfig()?.entries).toEqual([{ key: 'TOKEN', value: reference }]);
   });
 });
 

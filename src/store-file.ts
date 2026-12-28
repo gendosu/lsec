@@ -17,7 +17,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { StoreError } from './errors.js';
-import { writeFileAtomic } from './atomic-file.js';
+import { assertNotSymlink, writeFileAtomic } from './atomic-file.js';
 import type { StoreData } from './types.js';
 
 const STORE_FILE_NAME = 'secrets.json';
@@ -139,6 +139,11 @@ export function readStoreFile(configDir: string): StoreData {
   }
 
   return validateStoreData(parsed, secretsPath);
+}
+
+/** Call before the first write of an operation, so that a rejected update changes nothing. */
+export function assertStoreFileNotSymlink(configDir: string): void {
+  assertNotSymlink(path.join(configDir, STORE_FILE_NAME));
 }
 
 /** Writes a private, exclusively created temporary file and renames it over the target. */

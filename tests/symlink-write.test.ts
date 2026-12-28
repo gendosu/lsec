@@ -96,6 +96,12 @@ describe('secrets.json is a symbolic link', () => {
     expect(store.list()).toEqual(['token']);
     expect(store.namespaces()).toEqual(['work']);
   });
+
+  it('reads a dangling link as an empty store', () => {
+    fs.symlinkSync(path.join(root, 'absent'), path.join(configDir, 'secrets.json'));
+    expect(store.tryGet('token')).toBeUndefined();
+    expect(store.list()).toEqual([]);
+  });
 });
 
 describe('master.key is a symbolic link', () => {

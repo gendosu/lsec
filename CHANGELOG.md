@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-28
+
 ### Security
 
 - The hidden `lsec set` prompt now rejects multiline pastes and drains the remaining pasted input before returning to the shell. Previously the first line could be saved and the rest could reach the shell.
@@ -185,7 +187,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed `dist` not being built on git-based installs, by adding a `prepare` script
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/gendosu/lsec/releases/tag/v0.10.1
 [0.10.0]: https://github.com/gendosu/lsec/releases/tag/v0.10.0
 [0.9.0]: https://github.com/gendosu/lsec/releases/tag/v0.9.0
 [0.8.2]: https://github.com/gendosu/lsec/releases/tag/v0.8.2

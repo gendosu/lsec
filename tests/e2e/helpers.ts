@@ -49,6 +49,12 @@ export function cliCommand(): string[] {
   return CLI_OVERRIDE ? [CLI_OVERRIDE] : [process.execPath, CLI_PATH];
 }
 
+function childEnv(configDir: string, extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
+  // The isolated store cannot resolve the developer's own references.
+  const inherited = Object.entries(process.env).filter(([, value]) => !value?.startsWith('lsec://'));
+  return { ...Object.fromEntries(inherited), LOCAL_SECRET_CONFIG_DIR: configDir, ...extraEnv };
+}
+
 /** Starts the same isolated CLI as runCli, exposing its lifetime for signal tests. */
 export function startCli(
   args: string[],
@@ -68,7 +74,7 @@ export function startCli(
   const child = spawn(execPath, execArgs, {
     cwd: WORKING_DIRECTORY,
     ...options,
-    env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir, ...extraEnv },
+    env: childEnv(configDir, extraEnv),
   });
   // Fast argument failures can close stdin before a test finishes writing.
   child.stdin.on('error', () => {});
@@ -83,8 +89,8 @@ export function startCli(
  * then closed (so `set --stdin` and non-interactive commands never hang
  * waiting for input); otherwise stdin is closed immediately.
  *
- * `extraEnv` is merged on top of the inherited `process.env` (after
- * `LOCAL_SECRET_CONFIG_DIR`), primarily so `run` e2e tests can set a parent
+ * `extraEnv` is merged on top of the inherited `process.env` (minus its
+ * `lsec://` references, after `LOCAL_SECRET_CONFIG_DIR`), primarily so `run` e2e tests can set a parent
  * environment variable to a `lsec://` reference and assert it gets resolved
  * for the grandchild process.
  */
@@ -130,7 +136,7 @@ export async function runCliInPty(
   const spec = { command, prompt, input, breakStdout };
   const { stdout } = await promisify(execFile)('python3', [PTY_HARNESS, JSON.stringify(spec)], {
     cwd,
-    env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir },
+    env: childEnv(configDir),
     timeout: 15000,
   });
   return JSON.parse(stdout);

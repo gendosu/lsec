@@ -1,6 +1,24 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { StoreError } from './errors.js';
+
+/** Rename would silently turn a link into a regular file and leave its target stale. */
+export function assertNotSymlink(filePath: string): void {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(filePath);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new StoreError(`Cannot check whether ${filePath} is a symbolic link.`, { cause });
+  }
+  if (stat.isSymbolicLink()) {
+    throw new StoreError(
+      `Refusing to write ${filePath}: it is a symbolic link. No files were changed. ` +
+      'Manage the link target directly, or replace the link with a regular file.'
+    );
+  }
+}
 
 /** Callers serialize the full operation; rename alone cannot protect read/modify/write. */
 export function writeFileAtomic(filePath: string, data: string | Uint8Array): void {

@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CryptoError, StoreError } from './errors.js';
 import { ensureConfigDir } from './paths.js';
-import { writeFileAtomic } from './atomic-file.js';
+import { assertNotSymlink, writeFileAtomic } from './atomic-file.js';
 
 /** AES-256 key size in bytes. */
 export const KEY_BYTES = 32;
@@ -48,6 +48,11 @@ export function assertNoMasterKeyBackup(configDir: string): void {
   }
 }
 
+/** Call before the first write of an operation that creates or replaces master.key. */
+export function assertMasterKeyNotSymlink(configDir: string): void {
+  assertNotSymlink(path.join(configDir, MASTER_KEY_FILE_NAME));
+}
+
 function loadMasterKey(configDir: string): Buffer {
   const keyPath = path.join(configDir, MASTER_KEY_FILE_NAME);
   const key = fs.readFileSync(keyPath);
@@ -65,6 +70,8 @@ function loadMasterKey(configDir: string): Buffer {
  *
  * - If the file exists but its size is not exactly {@link KEY_BYTES}, the key
  *   is considered corrupt and a {@link CryptoError} is thrown.
+ * - If the path is a dangling symlink, a {@link StoreError} is thrown and the
+ *   link is kept.
  * - Otherwise, if the file does not exist, `configDir` is created (mode
  *   0o700) if necessary, a new `crypto.randomBytes(KEY_BYTES)` key is
  *   generated and written to `master.key` with mode 0o600.
@@ -75,6 +82,7 @@ export function loadOrCreateMasterKey(configDir: string): Buffer {
     return loadMasterKey(configDir);
   }
   assertNoMasterKeyBackup(configDir);
+  assertMasterKeyNotSymlink(configDir);
   ensureConfigDir(configDir);
   const key = crypto.randomBytes(KEY_BYTES);
   writeMasterKeyAtomic(configDir, key);

@@ -416,6 +416,19 @@ The structure of `secrets.json`:
 
 Key names and namespace names are stored in plaintext; **only the values** are encrypted with AES-256-GCM (a deliberate choice for listing and operability). Each value uses a fresh IV on every save, so the ciphertext differs each time even for the same value.
 
+### Symbolic links
+
+Updates replace files by rename, which would turn a symbolic link into a regular file and leave its target out of date. If `master.key` or `secrets.json` is itself a symbolic link, including a dangling one, `lsec` therefore refuses to write it with `StoreError` and changes neither the link, its target, nor any other store file.
+
+| Symbolic link | Works | Rejected |
+| --- | --- | --- |
+| `secrets.json` | Reads, such as `get`, `has`, `list`, and `namespaces` | `set`, `delete`, `delete-namespace`, and `rotate-key`, even when the key or namespace does not exist |
+| `master.key` | Reads, `set`, `delete`, and `delete-namespace` | `rotate-key` |
+
+If `master.key` is a dangling link, any operation that needs the key, such as `set` or `get` of a stored value, also fails instead of generating a new key. If `secrets.json` is a dangling link, reads treat the store as empty.
+
+To make a rejected update, either manage the link target directly or replace the link with a regular file. To keep the store in another location, you can make the whole config directory a symbolic link; both reads and writes work.
+
 ## Concurrent access and interrupted operations
 
 Every `SecretStore` operation, default-instance function, and CLI store operation serializes access to the same physical config directory using a private `0o700` `.lsec.lock` directory. The lock covers reading, key selection/initial creation, encryption/decryption, changes, persistence, and rotation cleanup. Relative paths and directory symlinks to the same store share the lock; separate stores remain independent. Same-key writes take effect in lock acquisition order. Each call is serialized; multiple separate calls are not one transaction.

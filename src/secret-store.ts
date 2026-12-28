@@ -7,6 +7,7 @@
  * it does not touch node:fs/node:crypto directly.
  */
 import {
+  assertMasterKeyNotSymlink,
   assertNoMasterKeyBackup,
   backupMasterKey,
   decrypt,
@@ -19,7 +20,7 @@ import {
 import type { CryptoError } from './errors.js';
 import { SecretNotFoundError, StoreError } from './errors.js';
 import { resolveConfigDir, type ResolveConfigDirOptions } from './paths.js';
-import { readStoreFile, writeStoreFile } from './store-file.js';
+import { assertStoreFileNotSymlink, readStoreFile, writeStoreFile } from './store-file.js';
 import { withStoreLock } from './store-lock.js';
 import type { StoreData } from './types.js';
 
@@ -56,6 +57,7 @@ export class SecretStore {
 
   private assertWritable(): void {
     assertNoMasterKeyBackup(this.configDir);
+    assertStoreFileNotSymlink(this.configDir);
   }
 
   /**
@@ -202,6 +204,7 @@ export class SecretStore {
   rotateMasterKey(): number {
     return withStoreLock(this.configDir, () => {
       this.assertWritable();
+      assertMasterKeyNotSymlink(this.configDir);
       const data = readStoreFile(this.configDir);
       const currentKey = this.getMasterKey();
       const newKey = generateMasterKey();

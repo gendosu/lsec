@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-28
+
 ### セキュリティ
 
 - `lsec set` の非表示プロンプトで複数行の貼り付けを拒否し、残りの入力を読み捨ててからシェルに戻るようにした。従来は先頭行だけが保存され、残りがシェルに渡る場合があった。
@@ -185,7 +187,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - git 経由インストール時に `dist` がビルドされていなかった問題を、`prepare` スクリプト追加により修正
 
-[Unreleased]: https://github.com/gendosu/lsec/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/gendosu/lsec/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/gendosu/lsec/releases/tag/v0.10.1
 [0.10.0]: https://github.com/gendosu/lsec/releases/tag/v0.10.0
 [0.9.0]: https://github.com/gendosu/lsec/releases/tag/v0.9.0
 [0.8.2]: https://github.com/gendosu/lsec/releases/tag/v0.8.2

@@ -117,6 +117,22 @@ describe('master.key is a symbolic link', () => {
     expect(fs.readlinkSync(path.join(configDir, 'master.key'))).toBe(target);
     expect(fs.readFileSync(target)).toEqual(key);
   });
+
+  it.each<[string, () => unknown]>([
+    ['get', () => store.get('token')],
+    ['tryGet', () => store.tryGet('token')],
+    ['set', () => store.set('token', 'replacement-dummy')],
+    ['rotateMasterKey', () => store.rotateMasterKey()],
+  ])('rejects %s through a dangling link instead of generating a key', (_name, operation) => {
+    populate();
+    fs.unlinkSync(moveBehindLink('master.key'));
+    expectRejected(operation, 'master.key');
+  });
+
+  it('rejects the first set through a dangling link without creating either file', () => {
+    fs.symlinkSync(path.join(root, 'absent'), path.join(configDir, 'master.key'));
+    expectRejected(() => store.set('token', 'replacement-dummy'), 'master.key');
+  });
 });
 
 it('reports a failed link check as StoreError before writing', () => {

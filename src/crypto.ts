@@ -70,6 +70,8 @@ function loadMasterKey(configDir: string): Buffer {
  *
  * - If the file exists but its size is not exactly {@link KEY_BYTES}, the key
  *   is considered corrupt and a {@link CryptoError} is thrown.
+ * - If the path is a dangling symlink, a {@link StoreError} is thrown and the
+ *   link is kept.
  * - Otherwise, if the file does not exist, `configDir` is created (mode
  *   0o700) if necessary, a new `crypto.randomBytes(KEY_BYTES)` key is
  *   generated and written to `master.key` with mode 0o600.
@@ -80,6 +82,7 @@ export function loadOrCreateMasterKey(configDir: string): Buffer {
     return loadMasterKey(configDir);
   }
   assertNoMasterKeyBackup(configDir);
+  assertMasterKeyNotSymlink(configDir);
   ensureConfigDir(configDir);
   const key = crypto.randomBytes(KEY_BYTES);
   writeMasterKeyAtomic(configDir, key);

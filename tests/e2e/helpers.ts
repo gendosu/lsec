@@ -122,11 +122,13 @@ export async function runCliInPty(
   args: string[],
   configDir: string,
   prompt: string,
-  input = '',
-  cwd = WORKING_DIRECTORY
-): Promise<RunResult & { terminalRestored: boolean }> {
+  input: string | string[] = '',
+  cwd = WORKING_DIRECTORY,
+  breakStdout?: 'before-start' | 'after-prompt' | 'after-first-input'
+): Promise<RunResult & { terminalRestored: boolean; parentInputBytes: number }> {
   const command = [...cliCommand(), ...args];
-  const { stdout } = await promisify(execFile)('python3', [PTY_HARNESS, JSON.stringify({ command, prompt, input })], {
+  const spec = { command, prompt, input, breakStdout };
+  const { stdout } = await promisify(execFile)('python3', [PTY_HARNESS, JSON.stringify(spec)], {
     cwd,
     env: { ...process.env, LOCAL_SECRET_CONFIG_DIR: configDir },
     timeout: 15000,

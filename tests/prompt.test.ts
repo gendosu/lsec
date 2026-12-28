@@ -18,7 +18,7 @@ function renderVisible(bytes: string): string {
   let col = 0;
   let i = 0;
   while (i < bytes.length) {
-    const csi = /^\u001b\[([0-9;]*)([A-Za-z])/.exec(bytes.slice(i));
+    const csi = /^\u001b\[(\??[0-9;]*)([A-Za-z])/.exec(bytes.slice(i));
     if (csi) {
       const [seq, param, cmd] = csi;
       if (cmd === 'G') {
@@ -47,6 +47,200 @@ function renderVisible(bytes: string): string {
 }
 
 describe('promptHiddenPassword', () => {
+  const enablePaste = '\x1b[?2004h';
+  const disablePaste = '\x1b[?2004l';
+
+  it.each([
+    ['success', (input: PassThrough, _output: PassThrough) => input.write('token\n'), 'token'],
+    ['multiline', (input: PassThrough, _output: PassThrough) => input.write('token\nother'), 'MULTILINE'],
+    ['Ctrl-C', (input: PassThrough, _output: PassThrough) => input.write('\x03'), 'SIGINT'],
+    ['Ctrl-D', (input: PassThrough, _output: PassThrough) => input.write('\x04'), 'EOF'],
+    ['end of input', (input: PassThrough, _output: PassThrough) => input.end(), 'EOF'],
+    ['input error', (input: PassThrough, _output: PassThrough) => input.destroy(new Error('sensitive-dummy')), 'IO'],
+  ] as const)('disables bracketed paste after %s', async (kind, interrupt, expected) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let bytes = '';
+    output.on('data', (chunk) => { bytes += chunk.toString(); });
+    const result = promptHiddenPassword('Question? ', input, output);
+    interrupt(input, output);
+    if (kind === 'success') await expect(result).resolves.toBe(expected);
+    else await expect(result).rejects.toMatchObject({ reason: expected });
+    expect(bytes).toContain(enablePaste);
+    expect(bytes.split(disablePaste)).toHaveLength(2);
+    expect(bytes.indexOf(disablePaste)).toBeGreaterThan(bytes.indexOf(enablePaste));
+    expect(bytes).not.toMatch(/token|other|sensitive-dummy/);
+  });
+
+  it('does not try to disable bracketed paste after an output error', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const write = vi.spyOn(output, 'write');
+    const result = promptHiddenPassword('Question? ', input, output);
+    output.emit('error', new Error('sensitive-dummy'));
+    await expect(result).rejects.toMatchObject({ reason: 'IO' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(write.mock.calls.map(([chunk]) => chunk.toString()).join('')).not.toContain(disablePaste);
+    expect(output.listenerCount('error')).toBe(0);
+  });
+
+  it.each([
+    ['Ctrl-C', '\x03', 'SIGINT'],
+    ['multiline rejection', 'token\nother', 'MULTILINE'],
+  ] as const)('handles repeated delayed output errors after %s', async (_label, keys, reason) => {
+    const input = new PassThrough();
+    const output = new Writable();
+    const failWrites: Array<() => void> = [];
+    vi.spyOn(output, 'write').mockImplementation((chunk, encodingOrCallback, callback) => {
+      const done = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback!;
+      if (chunk.toString() === enablePaste) {
+        done();
+      } else {
+        // A writable can report each failed write separately, as a pipe can.
+        failWrites.push(() => {
+          const error = new Error('sensitive-dummy');
+          done(error);
+          output.emit('error', error);
+        });
+      }
+      return true;
+    });
+    const result = promptHiddenPassword('Question? ', input, output);
+    input.write(keys);
+    await expect(result).rejects.toMatchObject({ reason });
+    // The number of cursor-control writes differs between Node.js versions.
+    expect(failWrites.length).toBeGreaterThanOrEqual(2);
+    for (const failWrite of failWrites) expect(failWrite).not.toThrow();
+    expect(output.listenerCount('error')).toBe(0);
+    expect(output.listenerCount('close')).toBe(0);
+  });
+
+  it('waits for a split paste-end after a gap longer than the unbracketed drain window', async () => {
+    vi.useFakeTimers();
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let bytes = '';
+    output.on('data', (chunk) => { bytes += chunk.toString(); });
+    try {
+      const result = promptHiddenPassword('Question? ', input, output);
+      const check = expect(result).rejects.toMatchObject({ reason: 'MULTILINE' });
+      input.write('\x1b[200~token\r');
+      await vi.advanceTimersByTimeAsync(600);
+      input.write('\nother\x1b[20');
+      await vi.advanceTimersByTimeAsync(600);
+      expect(bytes).not.toContain(disablePaste);
+      input.write('1~');
+      await vi.advanceTimersByTimeAsync(150);
+      await check;
+      expect(bytes).toContain(disablePaste);
+    } finally {
+      input.destroy();
+      output.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('drains a second paste whose start marker is split after the first newline', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let settled = false;
+    const result = promptHiddenPassword('Question? ', input, output).finally(() => { settled = true; });
+    const check = expect(result).rejects.toMatchObject({ reason: 'MULTILINE' });
+    input.write('token\r\x1b[20');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(settled).toBe(false);
+    input.write('0~other\x1b[201~');
+    await check;
+  });
+
+  it.each([
+    ['drains the paste', ['0~token', '\nother', '\x1b[201~']],
+    ['gives up without more input', []],
+  ])('%s when output fails inside a split paste-start marker', async (_label, chunks) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let settled = false;
+    const result = promptHiddenPassword('Question? ', input, output).finally(() => { settled = true; });
+    const check = expect(result).rejects.toMatchObject({ reason: 'IO' });
+    input.write('\x1b[20');
+    await new Promise((resolve) => setImmediate(resolve));
+    output.emit('error', new Error('sensitive-dummy'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(settled).toBe(false);
+    for (const chunk of chunks) {
+      expect(settled).toBe(false);
+      input.write(chunk);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await check;
+  });
+
+  it.each([
+    ['one chunk', ['\x03token\nother']],
+    ['separate chunks', ['\x03', 'token\nother']],
+  ])('reports Ctrl-C typed before multiline input in %s', async (_label, chunks) => {
+    const input = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, new PassThrough());
+    const check = expect(result).rejects.toMatchObject({ reason: 'SIGINT' });
+    for (const chunk of chunks) input.write(chunk);
+    await check;
+  });
+
+  it('ends at once on Ctrl-C while the key keeps repeating', async () => {
+    const input = new PassThrough();
+    let settled = false;
+    const result = promptHiddenPassword('Question? ', input, new PassThrough()).finally(() => { settled = true; });
+    const check = expect(result).rejects.toMatchObject({ reason: 'SIGINT' });
+    for (let i = 0; i < 10 && !settled; i++) {
+      input.write('\x03');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(settled).toBe(true);
+    await check;
+  });
+
+  it('does not submit a single-line paste until Enter', async () => {
+    const input = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, new PassThrough());
+    const check = expect(result).resolves.toBe('token-more');
+    input.write('\x1b[200~token\x1b[201~');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    input.write('-more\r');
+    await check;
+  });
+
+  it('keeps a slowly split paste-end marker out of the answer', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, output);
+    const check = expect(result).resolves.toBe('token');
+    input.write('\x1b[200~token\x1b');
+    // Readline's own timer ignores fake timers; its default escape timeout is 500 ms.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    input.write('[201~');
+    input.write('\r');
+    await check;
+  });
+
+  it('keeps waiting after Escape followed by Enter, which readline does not submit', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, output);
+    const check = expect(result).resolves.toBe('token');
+    input.write('tok\x1b\r');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    input.write('en\r');
+    await check;
+  });
+
+  it('rejects raw input after Enter even if readline would treat it as an escape sequence', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const result = promptHiddenPassword('Question? ', input, output);
+    input.write('token\n\x1b');
+    await expect(result).rejects.toMatchObject({ reason: 'MULTILINE' });
+  });
+
   it('leaves the question visible on screen (readline line-refresh must not erase it)', async () => {
     const input = new PassThrough();
     const output = new PassThrough();
@@ -273,15 +467,19 @@ describe.each([
   it('handles input failure followed by a delayed failure of the final answer output', async () => {
     const { input } = streams();
     let failFinalWrite: (error: Error) => void;
+    let finalWriteStarted: () => void;
+    const finalWrite = new Promise<void>((resolve) => { finalWriteStarted = resolve; });
     const output = new Writable({
       write(chunk, _encoding, callback) {
-        if (chunk.toString() === (_name === 'hidden' ? '\n' : '')) failFinalWrite = callback;
-        else callback();
+        if (chunk.toString() === (_name === 'hidden' ? '\n' : '')) {
+          failFinalWrite = callback;
+          finalWriteStarted();
+        } else callback();
       },
     });
     const result = within(prompt('Question? ', input, output));
     input.write('yes\n');
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await Promise.race([finalWrite, result]);
     expect(failFinalWrite!).toBeTypeOf('function');
     input.emit('error', new Error('sensitive-input-dummy'));
     await expect(result).rejects.toMatchObject({ exitCode: 1, message: 'Interactive prompt failed.' });

@@ -186,6 +186,19 @@ describe('promptHiddenPassword', () => {
     await check;
   });
 
+  it('ends at once on Ctrl-C while the key keeps repeating', async () => {
+    const input = new PassThrough();
+    let settled = false;
+    const result = promptHiddenPassword('Question? ', input, new PassThrough()).finally(() => { settled = true; });
+    const check = expect(result).rejects.toMatchObject({ reason: 'SIGINT' });
+    for (let i = 0; i < 10 && !settled; i++) {
+      input.write('\x03');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(settled).toBe(true);
+    await check;
+  });
+
   it('does not submit a single-line paste until Enter', async () => {
     const input = new PassThrough();
     const result = promptHiddenPassword('Question? ', input, new PassThrough());

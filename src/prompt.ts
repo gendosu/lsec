@@ -211,8 +211,11 @@ function promptLine(question: string, input: Readable, output: Writable, hidden:
           multiline = true;
         } else if (token === '\r' || token === '\n') {
           sawNewline = true;
-        } else if (!interrupt) {
-          const control = (inPaste ? /[\x03\x04\x1a]/ : /\x03/).exec(token);
+        } else if (!inPaste && token.includes('\x03')) {
+          onInterrupt();
+          return;
+        } else if (inPaste && !interrupt) {
+          const control = /[\x03\x04\x1a]/.exec(token);
           if (control) interrupt = control[0] === '\x03' ? 'SIGINT' : 'EOF';
         }
         afterCR = token === '\r';

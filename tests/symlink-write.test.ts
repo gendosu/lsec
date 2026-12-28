@@ -98,6 +98,27 @@ describe('secrets.json is a symbolic link', () => {
   });
 });
 
+describe('master.key is a symbolic link', () => {
+  it('rejects rotateMasterKey without changing any file or creating a backup', () => {
+    populate();
+    moveBehindLink('master.key');
+    expectRejected(() => store.rotateMasterKey(), 'master.key');
+    expect(store.get('token')).toBe('global-dummy');
+  });
+
+  it('still reads and updates values with the linked key', () => {
+    populate();
+    const target = moveBehindLink('master.key');
+    const key = fs.readFileSync(target);
+    store.set('token', 'replacement-dummy');
+    expect(store.get('token')).toBe('replacement-dummy');
+    expect(store.delete('token')).toBe(true);
+    expect(store.deleteNamespace('work')).toBe(true);
+    expect(fs.readlinkSync(path.join(configDir, 'master.key'))).toBe(target);
+    expect(fs.readFileSync(target)).toEqual(key);
+  });
+});
+
 it('reports a failed link check as StoreError before writing', () => {
   const cause = Object.assign(new Error('injected lstat failure'), { code: 'EACCES' });
   const lstat = fs.lstatSync;

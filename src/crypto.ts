@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CryptoError, StoreError } from './errors.js';
 import { ensureConfigDir } from './paths.js';
-import { writeFileAtomic } from './atomic-file.js';
+import { assertNotSymlink, writeFileAtomic } from './atomic-file.js';
 
 /** AES-256 key size in bytes. */
 export const KEY_BYTES = 32;
@@ -46,6 +46,11 @@ export function assertNoMasterKeyBackup(configDir: string): void {
       'verify every value with the matching key before removing the backup (see README recovery steps).'
     );
   }
+}
+
+/** Call before the first write of an operation that creates or replaces master.key. */
+export function assertMasterKeyNotSymlink(configDir: string): void {
+  assertNotSymlink(path.join(configDir, MASTER_KEY_FILE_NAME));
 }
 
 function loadMasterKey(configDir: string): Buffer {

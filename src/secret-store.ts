@@ -7,6 +7,7 @@
  * it does not touch node:fs/node:crypto directly.
  */
 import {
+  assertMasterKeyNotSymlink,
   assertNoMasterKeyBackup,
   backupMasterKey,
   decrypt,
@@ -203,6 +204,7 @@ export class SecretStore {
   rotateMasterKey(): number {
     return withStoreLock(this.configDir, () => {
       this.assertWritable();
+      assertMasterKeyNotSymlink(this.configDir);
       const data = readStoreFile(this.configDir);
       const currentKey = this.getMasterKey();
       const newKey = generateMasterKey();
